@@ -35,6 +35,9 @@
 @property (nonatomic, assign) double lastTickTime;
 @property (nonatomic, copy) NSString *sourceKind;
 @property (nonatomic, assign) BOOL lastAnyPublicEnabled;
+@property (nonatomic, assign) NSUInteger tickCounter;
+@property (nonatomic, assign) NSInteger slowStreak;
+@property (nonatomic, assign) NSInteger fastStreak;
 @end
 
 @implementation NPDanmakuOverlayView
@@ -179,6 +182,9 @@
     if (self.displayLink) return;
     CADisplayLink *link = [CADisplayLink displayLinkWithTarget:self selector:@selector(onTick)];
     link.preferredFramesPerSecond = 60;
+    self.slowStreak = 0;
+    self.fastStreak = 0;
+    self.tickCounter = 0;
     [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     self.displayLink = link;
 }
@@ -309,7 +315,9 @@
     }
     CGSize size = self.bounds.size;
     if (size.width < 10.0 || size.height < 10.0) return;
-    if (self.superview && self.superview.subviews.lastObject != self) {
+    // 不必每帧检查层级；弹幕层已在 layout hook 里保证置顶
+    self.tickCounter += 1;
+    if ((self.tickCounter % 30) == 0 && self.superview && self.superview.subviews.lastObject != self) {
         [self.superview bringSubviewToFront:self];
     }
 
@@ -332,6 +340,7 @@
     // 暂停/静止时播放时间不变：跳过整帧计算，避免无意义占用 CPU
     if (t == self.lastTickTime) return;
     self.lastTickTime = t;
+    CFTimeInterval tickStart = CACurrentMediaTime();
 
     NSArray<NPDanmakuItem *> *items = self.items;
     NSUInteger count = items.count;
@@ -357,6 +366,8 @@
     [curr removeAllIndexes];
     NSMutableArray *slots = self.slotLabels;
     id nullObj = [NSNull null];
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
 
     for (NSUInteger i = lo; i < count; i++) {
         NPDanmakuItem *it = items[i];
@@ -393,25 +404,51 @@
             label = (UILabel *)slot;
         }
         [curr addIndex:i];
-        label.frame = frame;
-        label.hidden = avoidFace && CGRectIntersectsRect(frame, faceZone);
+        if (!CGRectEqualToRect(label.frame, frame)) label.frame = frame;
+        BOOL shouldHide = avoidFace && CGRectIntersectsRect(frame, faceZone);
+        if (label.hidden != shouldHide) label.hidden = shouldHide;
     }
 
     // 只回收上一帧在屏、这一帧离开屏幕的弹幕
     NSMutableIndexSet *prev = self.activeIndices;
-    if (prev.count > 0) {
-        [prev enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
-            if (![curr containsIndex:idx] && idx < slots.count) {
-                id obj = slots[idx];
-                if (obj != nullObj) {
-                    [self recycleLabel:(UILabel *)obj];
-                    slots[idx] = nullObj;
-                }
+    NSUInteger idx = prev.firstIndex;
+    while (idx != NSNotFound) {
+        if (![curr containsIndex:idx] && idx < slots.count) {
+            id obj = slots[idx];
+            if (obj != nullObj) {
+                [self recycleLabel:(UILabel *)obj];
+                slots[idx] = nullObj;
             }
-        }];
+        }
+        idx = [prev indexGreaterThanIndex:idx];
     }
     self.activeIndices = curr;
     self.scratchIndices = prev;
+    [CATransaction commit];
+
+    // 自适应降帧：主线程渲染持续偏慢时降到 30fps，把时间留给视频解码；恢复后再回到 60fps
+    CFTimeInterval cost = CACurrentMediaTime() - tickStart;
+    CADisplayLink *link = self.displayLink;
+    if (link) {
+        if (cost > 0.010) {
+            self.slowStreak += 1;
+            self.fastStreak = 0;
+            if (self.slowStreak >= 20 && link.preferredFramesPerSecond > 30) {
+                link.preferredFramesPerSecond = 30;
+                self.slowStreak = 0;
+            }
+        } else if (cost < 0.005) {
+            self.fastStreak += 1;
+            self.slowStreak = 0;
+            if (self.fastStreak >= 180 && link.preferredFramesPerSecond < 60) {
+                link.preferredFramesPerSecond = 60;
+                self.fastStreak = 0;
+            }
+        } else {
+            self.slowStreak = 0;
+            self.fastStreak = 0;
+        }
+    }
 }
 
 #pragma mark - Label 复用
@@ -445,15 +482,18 @@
 
 - (void)clearVisibleLabels {
     NSMutableArray *slots = self.slotLabels;
-    [self.activeIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+    id nullObj = [NSNull null];
+    NSUInteger idx = self.activeIndices.firstIndex;
+    while (idx != NSNotFound) {
         if (idx < slots.count) {
             id obj = slots[idx];
-            if (obj != [NSNull null]) {
+            if (obj != nullObj) {
                 [self recycleLabel:(UILabel *)obj];
-                slots[idx] = [NSNull null];
+                slots[idx] = nullObj;
             }
         }
-    }];
+        idx = [self.activeIndices indexGreaterThanIndex:idx];
+    }
     [self.activeIndices removeAllIndexes];
     [self.scratchIndices removeAllIndexes];
 }
@@ -473,7 +513,7 @@
     label.textColor = [UIColor colorWithRed:r green:g blue:b alpha:1.0];
     label.shadowColor = [UIColor colorWithWhite:0.0 alpha:0.9];
     label.shadowOffset = CGSizeMake(1.0, 1.0);
-    [label sizeToFit];
+    // frame 由渲染循环按缓存宽度直接设置，无需 sizeToFit
 }
 
 #pragma mark - 手势

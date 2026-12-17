@@ -208,8 +208,7 @@ static id NPDanmakuInitWithMediaPlayer(id self, SEL _cmd, id mediaPlayer) {
             id item = [mediaPlayer playerItem];
             if (item) NPDanmakuHandleItemForOverlay(overlay, item);
         }
-    } @catch (NSException *e) {
-        NSLog(@"[NPlayerDanmaku] initWithMediaPlayer hook error: %@", e);
+    } @catch (__unused NSException *e) {
     }
     return (id)result;
 }
@@ -220,8 +219,7 @@ static void NPDanmakuSetMediaPlayer(id self, SEL _cmd, id mediaPlayer) {
     @try {
         if (!mediaPlayer) return;
         NPDanmakuAttachToPlayerView(self, mediaPlayer);
-    } @catch (NSException *e) {
-        NSLog(@"[NPlayerDanmaku] setMediaPlayer hook error: %@", e);
+    } @catch (__unused NSException *e) {
     }
 }
 
@@ -265,8 +263,7 @@ static void NPDanmakuSetPlayerItem(id self, SEL _cmd, id item) {
         objc_setAssociatedObject(self, kNPDanmakuOverlayAssoc, overlay, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
         if (overlay.mediaPlayer != self) overlay.mediaPlayer = self;
         NPDanmakuHandleItemForOverlay(overlay, item);
-    } @catch (NSException *e) {
-        NSLog(@"[NPlayerDanmaku] setPlayerItem hook error: %@", e);
+    } @catch (__unused NSException *e) {
     }
 }
 
@@ -291,8 +288,6 @@ static void NPDanmakuTryInstallHooks(void) {
     if (smp && !gOrigSetMediaPlayer) {
         gOrigSetMediaPlayer = (NPSetMediaPlayerIMP)method_setImplementation(smp, (IMP)NPDanmakuSetMediaPlayer);
         if (!gOrigSetMediaPlayer) ok = NO;
-    } else if (!smp) {
-        NSLog(@"[NPlayerDanmaku] MediaPlayerView setMediaPlayer: not found");
     }
     Method l = class_getInstanceMethod(pvClass, sel_registerName("layoutSubviews"));
     if (l && !gOrigLayout) {
@@ -305,7 +300,6 @@ static void NPDanmakuTryInstallHooks(void) {
         if (!gOrigSetItem) ok = NO;
     }
     gHooksInstalled = ok;
-    if (ok) NSLog(@"[NPlayerDanmaku] hooks installed");
 }
 
 static void NPDanmakuScheduleRetry(NSInteger attempt) {
@@ -313,8 +307,7 @@ static void NPDanmakuScheduleRetry(NSInteger attempt) {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.25 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         @try {
             NPDanmakuTryInstallHooks();
-        } @catch (NSException *e) {
-            NSLog(@"[NPlayerDanmaku] retry hook error: %@", e);
+        } @catch (__unused NSException *e) {
         }
         if (!gHooksInstalled) NPDanmakuScheduleRetry(attempt + 1);
     });
@@ -327,7 +320,6 @@ __attribute__((constructor)) static void NPDanmakuInit(void) {
             // 极少数注入器加载时机早于主程序类注册，稍后重试
             NPDanmakuScheduleRetry(0);
         }
-    } @catch (NSException *e) {
-        NSLog(@"[NPlayerDanmaku] init error: %@", e);
+    } @catch (__unused NSException *e) {
     }
 }

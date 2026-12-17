@@ -317,19 +317,47 @@ static NSString *NPRegexFirstGroup(NSString *s, NSString *pattern, NSInteger gro
     return [s substringWithRange:r];
 }
 
+static NSInteger NPChineseNumber(NSString *s) {
+    if (!s.length) return 0;
+    if ([s rangeOfCharacterFromSet:[[NSCharacterSet decimalDigitCharacterSet] invertedSet]].location == NSNotFound) {
+        return [s integerValue];
+    }
+    NSDictionary<NSString *, NSNumber *> *digits = @{
+        @"零": @0, @"一": @1, @"二": @2, @"两": @2, @"三": @3, @"四": @4,
+        @"五": @5, @"六": @6, @"七": @7, @"八": @8, @"九": @9,
+    };
+    NSInteger total = 0, current = 0;
+    for (NSUInteger i = 0; i < s.length; i++) {
+        NSString *ch = [s substringWithRange:NSMakeRange(i, 1)];
+        NSNumber *d = digits[ch];
+        if (d) { current = d.integerValue; continue; }
+        if ([ch isEqualToString:@"十"]) { total += (current > 0 ? current : 1) * 10; current = 0; continue; }
+        if ([ch isEqualToString:@"百"]) { total += (current > 0 ? current : 1) * 100; current = 0; continue; }
+        NSNumber *n = digits[ch];
+        if (n) { current = n.integerValue; }
+    }
+    return total + current;
+}
+
+static NSInteger NPBiliNumberValue(NSString *s) {
+    if (!s.length) return 0;
+    NSInteger n = [s integerValue];
+    return n > 0 ? n : NPChineseNumber(s);
+}
+
 static void NPBiliParseSeasonEpisode(NSString *name, NSInteger *seasonOut, NSInteger *epOut) {
     NSString *s = [name stringByDeletingPathExtension] ?: (name ?: @"");
     NSInteger season = 0, ep = 0;
     NSString *v = NPRegexFirstGroup(s, @"[Ss](\\d{1,2})[ ._-]*[Ee](\\d{1,3})", 1);
-    if (!v) v = NPRegexFirstGroup(s, @"第\\s*(\\d{1,2})\\s*季", 1);
+    if (!v) v = NPRegexFirstGroup(s, @"第\\s*(\\d{1,2}|[一二三四五六七八九十两]{1,2})\\s*季", 1);
     if (!v) v = NPRegexFirstGroup(s, @"[Ss][Ee][Aa][Ss][Oo][Nn][ ._-]*(\\d{1,2})", 1);
-    if (v) season = [v integerValue];
+    if (v) season = NPBiliNumberValue(v);
     v = NPRegexFirstGroup(s, @"[Ss](\\d{1,2})[ ._-]*[Ee](\\d{1,3})", 2);
-    if (!v) v = NPRegexFirstGroup(s, @"第\\s*(\\d{1,3})\\s*[集话話期]", 1);
+    if (!v) v = NPRegexFirstGroup(s, @"第\\s*(\\d{1,3}|[一二三四五六七八九十百零两]{1,3})\\s*[集话話期]", 1);
     if (!v) v = NPRegexFirstGroup(s, @"[Ee][Pp]?[ ._-]*(\\d{1,3})", 1);
     if (!v) v = NPRegexFirstGroup(s, @"[\\[【(（]\\s*(\\d{1,3})\\s*[\\]】)）]", 1);
     if (!v) v = NPRegexFirstGroup(s, @"[-_ ](\\d{1,3})(?:v\\d)?$", 1);
-    if (v) ep = [v integerValue];
+    if (v) ep = NPBiliNumberValue(v);
     if (season > 50) season = 0;
     if (ep > 999) ep = 0;
     if (seasonOut) *seasonOut = season;
@@ -349,8 +377,8 @@ static NSString *NPBiliSearchKeyword(NSString *name, NSInteger *seasonOut, NSInt
     s = [br stringByReplacingMatchesInString:s options:0 range:NSMakeRange(0, s.length) withTemplate:@" "];
     NSArray<NSString *> *patterns = @[
         @"[Ss]\\d{1,2}[ ._-]*[Ee]\\d{1,3}[话話集期]?",
-        @"第\\s*\\d{1,3}\\s*[集话話期]",
-        @"第\\s*\\d{1,2}\\s*季",
+        @"第\\s*(?:\\d{1,3}|[一二三四五六七八九十百零两]{1,3})\\s*[集话話期]",
+        @"第\\s*(?:\\d{1,2}|[一二三四五六七八九十两]{1,2})\\s*季",
         @"[Ss][Ee][Aa][Ss][Oo][Nn][ ._-]*\\d{1,2}",
         @"[Ee][Pp]?[ ._-]*\\d{1,3}",
     ];
@@ -627,6 +655,30 @@ static NSArray<NSDictionary *> *NPTencentVideosFromItems(NSArray<NSDictionary *>
     return videos;
 }
 
+static NSArray<NSString *> *NPTencentAlbumVideoIds(NSString *albumId, NSString **errOut) {
+    if (!albumId.length) { if (errOut) *errOut = @"无效的腾讯专辑编号"; return @[]; }
+    NSString *enc = [albumId stringByAddingPercentEncodingWithAllowedCharacters:[NSCharacterSet URLQueryAllowedCharacterSet]] ?: albumId;
+    NSString *urlString = [NSString stringWithFormat:@"https://node.video.qq.com/x/api/float_vinfo2?cid=%@", enc];
+    NSString *err = nil;
+    id json = NPTencentRequestJSON(urlString, @"GET", nil, @"https://v.qq.com/", &err);
+    if (![json isKindOfClass:[NSDictionary class]]) {
+        if (errOut) *errOut = err ?: @"腾讯专辑信息获取失败";
+        return @[];
+    }
+    NSDictionary *c = [json[@"c"] isKindOfClass:[NSDictionary class]] ? json[@"c"] : nil;
+    NSArray *raw = [c[@"video_ids"] isKindOfClass:[NSArray class]] ? c[@"video_ids"] : nil;
+    NSMutableArray<NSString *> *vids = [NSMutableArray array];
+    for (id v in raw) {
+        if ([v isKindOfClass:[NSString class]] && [(NSString *)v length]) [vids addObject:v];
+    }
+    if (!vids.count) {
+        if (errOut) *errOut = @"腾讯专辑没有可用剧集";
+        return @[];
+    }
+    if (errOut) *errOut = nil;
+    return vids;
+}
+
 static NSDictionary *NPTencentPickEpisode(NSDictionary *album, NSInteger expectedEp) {
     NSArray *eps = [album[@"episodes"] isKindOfClass:[NSArray class]] ? album[@"episodes"] : nil;
     if (!eps.count) return nil;
@@ -733,6 +785,30 @@ static NSData *NPTencentFetchDanmakuXML(NSString *vid, NSString **errOut) {
     return [out dataUsingEncoding:NSUTF8StringEncoding];
 }
 
+static BOOL NPBiliTitleMatchesEpisode(NSString *title, NSInteger ep) {
+    if (ep <= 0) return YES;
+    if (!title.length) return NO;
+    NSString *p1 = [NSString stringWithFormat:@"第\\s*0*%ld\\s*[集话話期回]", (long)ep];
+    if (NPRegexFirstGroup(title, p1, 0)) return YES;
+    NSString *p2 = [NSString stringWithFormat:@"(?:^|[^A-Za-z])[Ee][Pp]?\\s*0*%ld(?:[^0-9]|$)", (long)ep];
+    if (NPRegexFirstGroup(title, p2, 0)) return YES;
+    NSString *p3 = [NSString stringWithFormat:@"(?:^|[-_ ])0*%ld(?:[^0-9]|$)", (long)ep];
+    if (NPRegexFirstGroup(title, p3, 0)) return YES;
+    return NO;
+}
+
+static double NPBiliDurationSeconds(id value) {
+    if ([value isKindOfClass:[NSNumber class]]) return [value doubleValue];
+    if (![value isKindOfClass:[NSString class]]) return 0;
+    NSArray<NSString *> *parts = [(NSString *)value componentsSeparatedByString:@":"];
+    double total = 0;
+    for (NSString *p in parts) {
+        if (!p.length) continue;
+        total = total * 60.0 + [p doubleValue];
+    }
+    return total;
+}
+
 static NSString *NPTencentSeasonText(NSInteger season) {
     NSArray<NSString *> *cn = @[@"零", @"一", @"二", @"三", @"四", @"五", @"六", @"七", @"八", @"九", @"十"];
     if (season >= 1 && season <= 10) return cn[(NSUInteger)season];
@@ -771,11 +847,42 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     return self;
 }
 
+- (NSArray<NSString *> *)cachePathCandidatesForURL:(NSURL *)url name:(NSString *)name {
+    NSMutableArray<NSString *> *keys = [NSMutableArray array];
+    void (^addKey)(NSString *) = ^(NSString *k) {
+        if (k.length && ![keys containsObject:k]) [keys addObject:k];
+    };
+    addKey(url.absoluteString ?: @"");
+    if (url.isFileURL && url.path.length) {
+        NSString *path = url.path;
+        addKey([NSURL fileURLWithPath:path].absoluteString);
+        if ([path hasPrefix:@"/private/var/"]) {
+            NSString *p2 = [path substringFromIndex:8]; // 去掉 /private
+            addKey([NSURL fileURLWithPath:p2].absoluteString);
+        } else if ([path hasPrefix:@"/var/"]) {
+            NSString *p2 = [@"/private" stringByAppendingString:path];
+            addKey([NSURL fileURLWithPath:p2].absoluteString);
+        }
+        addKey(path.lastPathComponent ?: @"");
+    }
+    addKey(name ?: @"");
+    addKey([(name ?: @"") lastPathComponent]);
+    NSMutableArray<NSString *> *paths = [NSMutableArray array];
+    for (NSString *k in keys) {
+        NSString *file = [NPMD5Hex([k dataUsingEncoding:NSUTF8StringEncoding]) stringByAppendingString:@".json"];
+        NSString *full = [self.cacheDir stringByAppendingPathComponent:file];
+        if (![paths containsObject:full]) [paths addObject:full];
+    }
+    return paths;
+}
+
 - (NSString *)cachePathForURL:(NSURL *)url name:(NSString *)name {
-    NSString *key = url.absoluteString.length ? url.absoluteString : (name ?: @"");
-    if (!key.length) return nil;
-    NSString *file = [NPMD5Hex([key dataUsingEncoding:NSUTF8StringEncoding]) stringByAppendingString:@".json"];
-    return [self.cacheDir stringByAppendingPathComponent:file];
+    NSArray<NSString *> *cands = [self cachePathCandidatesForURL:url name:name];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (NSString *p in cands) {
+        if ([fm fileExistsAtPath:p]) return p;
+    }
+    return cands.firstObject;
 }
 
 - (NSString *)cacheSourceForPath:(NSString *)path {
@@ -846,14 +953,36 @@ static NSString *NPTencentSeasonText(NSInteger season) {
 }
 
 - (void)fallbackToTencentForOverlay:(NPDanmakuOverlayView *)overlay name:(NSString *)name generation:(NSInteger)gen {
-    if ([NPDanmakuSettings shared].tencentEnabled) {
+    NPDanmakuSettings *st = [NPDanmakuSettings shared];
+    if (st.tencentEnabled) {
         [self matchTencentForOverlay:overlay name:name generation:gen];
+        return;
+    }
+    if (st.bilibiliEnabled) {
+        [self matchBilibiliUGForOverlay:overlay name:name generation:gen];
         return;
     }
     __weak NPDanmakuOverlayView *weakOverlay = overlay;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (weakOverlay.loadGeneration == gen)
             NPDanmakuShowToast(@"未匹配到弹幕（双指长按屏幕可手动搜索）");
+    });
+}
+
+- (void)fallbackToBilibiliUGForOverlay:(NPDanmakuOverlayView *)overlay name:(NSString *)name generation:(NSInteger)gen {
+    NPDanmakuSettings *st = [NPDanmakuSettings shared];
+    if (st.bilibiliEnabled) {
+        [self matchBilibiliUGForOverlay:overlay name:name generation:gen];
+        return;
+    }
+    __weak NPDanmakuOverlayView *weakOverlay = overlay;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (weakOverlay.loadGeneration == gen) {
+            NSString *msg = (!st.bilibiliEnabled && !st.tencentEnabled)
+                ? @"在线弹幕源已全部关闭（双指长按屏幕 → 弹幕设置）"
+                : @"未匹配到弹幕（可开启另一弹幕源或双指长按手动搜索）";
+            NPDanmakuShowToast(msg);
+        }
     });
 }
 
@@ -996,9 +1125,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         NSInteger season = 0, ep = 0;
         NSString *keyword = NPBiliSearchKeyword(name ?: @"", &season, &ep);
         if (!keyword.length) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (strongOverlay.loadGeneration == gen) NPDanmakuShowToast(@"未匹配到弹幕（双指长按屏幕可手动搜索）");
-            });
+            [self fallbackToTencentForOverlay:strongOverlay name:name generation:gen];
             return;
         }
         NSString *err = nil;
@@ -1029,7 +1156,8 @@ static NSString *NPTencentSeasonText(NSInteger season) {
                                    overlay:strongOverlay
                                 generation:gen
                                  saveCache:YES
-                               expectedEp:ep];
+                               expectedEp:ep
+                     allowTencentFallback:YES];
     });
 }
 
@@ -1039,7 +1167,8 @@ static NSString *NPTencentSeasonText(NSInteger season) {
                              overlay:(NPDanmakuOverlayView *)overlay
                           generation:(NSInteger)gen
                            saveCache:(BOOL)saveCache
-                         expectedEp:(NSInteger)expectedEp {
+                         expectedEp:(NSInteger)expectedEp
+               allowTencentFallback:(BOOL)allowTencentFallback {
     __weak NPDanmakuOverlayView *weakOverlay = overlay;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (weakOverlay.loadGeneration == gen) NPDanmakuShowToast(@"正在获取B站弹幕…");
@@ -1051,6 +1180,10 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     if (epObj) raw = NPBiliFetchXMLForEpisode(epObj, &err);
     NSArray<NPDanmakuItem *> *items = raw.length ? [NPDanmakuLoader parseData:raw fileName:overlay.videoName] : @[];
     if (!items.count) {
+        if (allowTencentFallback) {
+            [self fallbackToTencentForOverlay:overlay name:overlay.videoName ?: @"" generation:gen];
+            return;
+        }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (weakOverlay.loadGeneration == gen)
                 NPDanmakuShowToast([NSString stringWithFormat:@"B站弹幕加载失败%@", err.length ? [NSString stringWithFormat:@"：%@", err] : @"：没有可用弹幕"]);
@@ -1079,7 +1212,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         NPDanmakuOverlayView *strongOverlay = weakOverlay;
         if (!strongOverlay || strongOverlay.loadGeneration != gen) return;
-        [self fetchBilibiliEpisodeWithEpId:epId seasonId:seasonId title:title overlay:strongOverlay generation:gen saveCache:YES expectedEp:0];
+        [self fetchBilibiliEpisodeWithEpId:epId seasonId:seasonId title:title overlay:strongOverlay generation:gen saveCache:YES expectedEp:0 allowTencentFallback:NO];
     });
 }
 
@@ -1179,9 +1312,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         NSInteger season = 0, ep = 0;
         NSString *keyword = NPBiliSearchKeyword(name ?: @"", &season, &ep);
         if (!keyword.length) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                if (strongOverlay.loadGeneration == gen) NPDanmakuShowToast(@"未匹配到弹幕（双指长按屏幕可手动搜索）");
-            });
+            [self fallbackToBilibiliUGForOverlay:strongOverlay name:name generation:gen];
             return;
         }
         NSString *query = keyword;
@@ -1199,8 +1330,22 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         if (bestAlbum && bestScore >= 30.0) {
             NSDictionary *epObj = NPTencentPickEpisode(bestAlbum, ep);
             NSString *vid = [epObj[@"vid"] isKindOfClass:[NSString class]] ? epObj[@"vid"] : nil;
+            NSString *epTitle = [epObj[@"title"] isKindOfClass:[NSString class]] ? epObj[@"title"] : @"";
+            if (!vid.length) {
+                // 搜索接口只返回前几集预览；用专辑接口拿完整剧集列表
+                NSString *albumId = [bestAlbum[@"id"] isKindOfClass:[NSString class]] ? bestAlbum[@"id"] : @"";
+                NSString *albumErr = nil;
+                NSArray<NSString *> *vids = NPTencentAlbumVideoIds(albumId, &albumErr);
+                if (vids.count) {
+                    NSInteger idx = ep > 0 ? ep - 1 : 0;
+                    if (idx >= 0 && (NSUInteger)idx < vids.count) {
+                        vid = vids[(NSUInteger)idx];
+                        epTitle = ep > 0 ? [NSString stringWithFormat:@"第%ld集", (long)ep] : @"第1集";
+                    }
+                }
+            }
             if (vid.length) {
-                NSString *title = [NSString stringWithFormat:@"%@ 第%@集", bestAlbum[@"title"] ?: @"", epObj[@"title"] ?: @""];
+                NSString *title = [NSString stringWithFormat:@"%@ %@", bestAlbum[@"title"] ?: @"", epTitle.length ? epTitle : @"第1集"];
                 [self fetchTencentVid:vid title:title overlay:strongOverlay generation:gen saveCache:YES];
                 return;
             }
@@ -1218,10 +1363,14 @@ static NSString *NPTencentSeasonText(NSInteger season) {
             [self fetchTencentVid:bestVideo[@"vid"] title:bestVideo[@"title"] ?: @"" overlay:strongOverlay generation:gen saveCache:YES];
             return;
         }
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (strongOverlay.loadGeneration == gen)
-                NPDanmakuShowToast([NSString stringWithFormat:@"未匹配到弹幕%@", err.length ? [NSString stringWithFormat:@"（%@）", err] : @"（双指长按屏幕可手动搜索）"]);
-        });
+        if ([NPDanmakuSettings shared].bilibiliEnabled) {
+            [self fallbackToBilibiliUGForOverlay:strongOverlay name:name generation:gen];
+        } else {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (strongOverlay.loadGeneration == gen)
+                    NPDanmakuShowToast([NSString stringWithFormat:@"腾讯视频未匹配到弹幕%@", err.length ? [NSString stringWithFormat:@"（%@）", err] : @"（可开启B站弹幕源或双指长按手动搜索）"]);
+            });
+        }
     });
 }
 
@@ -1317,6 +1466,107 @@ static NSString *NPTencentSeasonText(NSInteger season) {
             }
         }
         if (completion) completion(results.count ? results : nil, results.count ? nil : (err.length ? err : @"没有找到相关视频"));
+    });
+}
+
+#pragma mark B站普通视频（UGC）兜底匹配
+
+- (void)matchBilibiliUGForOverlay:(NPDanmakuOverlayView *)overlay name:(NSString *)name generation:(NSInteger)gen {
+    if (![NPDanmakuSettings shared].bilibiliEnabled) {
+        [self fallbackToBilibiliUGForOverlay:overlay name:name generation:gen];
+        return;
+    }
+    __weak NPDanmakuOverlayView *weakOverlay = overlay;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (weakOverlay.loadGeneration == gen) NPDanmakuShowToast(@"正在搜索B站视频弹幕…");
+    });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NPDanmakuOverlayView *strongOverlay = weakOverlay;
+        if (!strongOverlay || strongOverlay.loadGeneration != gen) return;
+        NSInteger season = 0, ep = 0;
+        NSString *keyword = NPBiliSearchKeyword(name ?: @"", &season, &ep);
+        if (!keyword.length) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (strongOverlay.loadGeneration == gen)
+                    NPDanmakuShowToast(@"未匹配到弹幕（双指长按屏幕可手动搜索）");
+            });
+            return;
+        }
+        NSMutableCharacterSet *allowed = [[NSCharacterSet URLQueryAllowedCharacterSet] mutableCopy];
+        [allowed removeCharactersInString:@"&+=?#"];
+        NSString *enc = [keyword stringByAddingPercentEncodingWithAllowedCharacters:allowed] ?: @"";
+        NSString *url = [NSString stringWithFormat:@"https://api.bilibili.com/x/web-interface/search/type?search_type=video&keyword=%@&page=1", enc];
+        NSString *err = nil;
+        id data = NPBiliGETJSON(url, @"https://search.bilibili.com/", &err);
+        NSArray *res = [data isKindOfClass:[NSDictionary class]] && [data[@"result"] isKindOfClass:[NSArray class]] ? data[@"result"] : @[];
+        NSDictionary *best = nil;
+        double bestScore = -1.0;
+        double bestDur = 0;
+        for (NSDictionary *item in res) {
+            if (![item isKindOfClass:[NSDictionary class]]) continue;
+            NSString *bvid = [item[@"bvid"] isKindOfClass:[NSString class]] ? item[@"bvid"] : nil;
+            if (![bvid hasPrefix:@"BV"] || bvid.length < 10) continue;
+            NSString *title = NPBiliStripHTML([item[@"title"] isKindOfClass:[NSString class]] ? item[@"title"] : @"");
+            if (!title.length) continue;
+            double dur = NPBiliDurationSeconds(item[@"duration"]);
+            if (ep > 0 && dur > 0 && dur < 60.0) continue;
+            if (!NPBiliTitleMatchesEpisode(title, ep)) continue;
+            double sc = NPBiliTitleScore(keyword, title, season);
+            if (ep > 0) sc += 8.0;
+            if (sc > bestScore || (fabs(sc - bestScore) < 0.01 && dur > bestDur)) {
+                bestScore = sc;
+                bestDur = dur;
+                best = @{@"bvid": bvid, @"title": title};
+            }
+        }
+        if (!best || bestScore < 55.0) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (strongOverlay.loadGeneration == gen)
+                    NPDanmakuShowToast(@"未匹配到弹幕（可双指长按屏幕手动搜索）");
+            });
+            return;
+        }
+        [self fetchBilibiliBvid:best[@"bvid"] title:best[@"title"] overlay:strongOverlay generation:gen saveCache:YES];
+    });
+}
+
+- (void)fetchBilibiliBvid:(NSString *)bvid
+                    title:(NSString *)title
+                  overlay:(NPDanmakuOverlayView *)overlay
+               generation:(NSInteger)gen
+                saveCache:(BOOL)saveCache {
+    __weak NPDanmakuOverlayView *weakOverlay = overlay;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (weakOverlay.loadGeneration == gen) NPDanmakuShowToast(@"正在获取B站弹幕…");
+    });
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+        NPDanmakuOverlayView *strongOverlay = weakOverlay;
+        if (!strongOverlay || strongOverlay.loadGeneration != gen) return;
+        NSString *err = nil;
+        id v = NPBiliGETJSON([NSString stringWithFormat:@"https://api.bilibili.com/x/web-interface/view?bvid=%@", bvid], @"https://www.bilibili.com/", &err);
+        long long cid = [v isKindOfClass:[NSDictionary class]] ? [v[@"cid"] longLongValue] : 0;
+        NSData *raw = nil;
+        if (cid > 0) raw = NPBiliGETData([NSString stringWithFormat:@"https://comment.bilibili.com/%lld.xml", cid], @"https://www.bilibili.com/", &err);
+        NSArray<NPDanmakuItem *> *items = raw.length ? [NPDanmakuLoader parseData:raw fileName:strongOverlay.videoName] : @[];
+        if (!items.count) {
+            dispatch_async(dispatch_get_main_queue(), ^{
+                if (strongOverlay.loadGeneration == gen)
+                    NPDanmakuShowToast([NSString stringWithFormat:@"B站视频弹幕加载失败%@", err.length ? [NSString stringWithFormat:@"：%@", err] : @"：没有可用弹幕"]);
+            });
+            return;
+        }
+        if (saveCache && raw.length) {
+            NSString *cachePath = [self cachePathForURL:strongOverlay.videoURL name:strongOverlay.videoName];
+            if (cachePath.length) {
+                [raw writeToFile:cachePath atomically:YES];
+                [self writeCacheSource:@"bilibili" forPath:cachePath];
+            }
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{
+            if (strongOverlay.loadGeneration != gen) return;
+            [strongOverlay applyItems:items source:@"bilibili"];
+            NPDanmakuShowToast([NSString stringWithFormat:@"已加载B站弹幕 · %@（%lu 条）", title.length ? title : @"当前视频", (unsigned long)items.count]);
+        });
     });
 }
 

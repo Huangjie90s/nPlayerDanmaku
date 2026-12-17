@@ -17,6 +17,7 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, copy) NSString *text;
 
 // 以下由弹幕层布局时填充
+@property (nonatomic, assign) CGFloat baseWidth;  // 16pt 基准文字宽度（避免重复测量）
 @property (nonatomic, assign) CGFloat width;
 @property (nonatomic, assign) CGFloat duration;
 @property (nonatomic, assign) CGFloat speed;      // pt/s，仅滚动弹幕

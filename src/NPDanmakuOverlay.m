@@ -17,7 +17,9 @@
 
 @interface NPDanmakuOverlayView ()
 @property (nonatomic, strong) CADisplayLink *displayLink;
-@property (nonatomic, strong) NSMutableDictionary<NSNumber *, UILabel *> *visibleLabels;
+@property (nonatomic, strong) NSMutableArray *slotLabels;       // 按弹幕下标存 label / NSNull，避免每帧 NSNumber 装箱
+@property (nonatomic, strong) NSMutableIndexSet *activeIndices;     // 当前在屏弹幕下标
+@property (nonatomic, strong) NSMutableIndexSet *scratchIndices;
 @property (nonatomic, strong) NSMutableArray<UILabel *> *reusableLabels;
 @property (nonatomic, strong) UIFont *dFont;
 @property (nonatomic, assign) CGFloat laneHeight;
@@ -30,7 +32,7 @@
 @property (nonatomic, assign) double maxDuration;
 @property (nonatomic, assign) BOOL needsRelayout;
 @property (nonatomic, assign) BOOL layoutAntiOcclusion;
-@property (nonatomic, assign) CGFloat measuredFontScale;
+@property (nonatomic, assign) double lastTickTime;
 @property (nonatomic, copy) NSString *sourceKind;
 @property (nonatomic, assign) BOOL lastAnyPublicEnabled;
 @end
@@ -42,9 +44,12 @@
         _mediaPlayer = mediaPlayer;
         _playerView = playerView;
         _items = @[];
-        _visibleLabels = [NSMutableDictionary dictionary];
+        _slotLabels = [NSMutableArray array];
+        _activeIndices = [NSMutableIndexSet indexSet];
+        _scratchIndices = [NSMutableIndexSet indexSet];
         _reusableLabels = [NSMutableArray array];
         _needsRelayout = YES;
+        _lastTickTime = NAN;
         NPDanmakuSettings *initialSettings = [NPDanmakuSettings shared];
         _lastAnyPublicEnabled = initialSettings.bilibiliEnabled || initialSettings.tencentEnabled;
         self.userInteractionEnabled = NO;
@@ -72,9 +77,15 @@
 #pragma mark - 公开方法
 
 - (void)applyItems:(NSArray<NPDanmakuItem *> *)items source:(NSString *)source {
+    [self clearVisibleLabels];
     self.sourceKind = source ?: @"";
     self.items = items ?: @[];
-    [self clearVisibleLabels];
+    NSUInteger count = self.items.count;
+    NSMutableArray *slots = [NSMutableArray arrayWithCapacity:count];
+    id nullObj = [NSNull null];
+    for (NSUInteger i = 0; i < count; i++) [slots addObject:nullObj];
+    self.slotLabels = slots;
+    self.lastTickTime = NAN;
     self.needsRelayout = YES;
     [self setNeedsLayout];
     [self reloadSettings];
@@ -114,6 +125,7 @@
         [self clearVisibleLabels];
     }
     if (s.enabled && sourceAllowed && self.items.count > 0 && self.window) {
+        self.lastTickTime = NAN; // 重新显示/修改设置后立刻渲染一帧（暂停状态也能马上出现）
         [self startDisplayLink];
     } else if (!s.enabled || !sourceAllowed) {
         [self stopDisplayLink];
@@ -131,6 +143,7 @@
 - (void)didMoveToWindow {
     [super didMoveToWindow];
     if (self.window && self.items.count > 0) {
+        self.lastTickTime = NAN;
         [self startDisplayLink];
     } else {
         [self stopDisplayLink];
@@ -188,8 +201,8 @@
     self.layoutAntiOcclusion = s.antiOcclusion;
     self.needsRelayout = NO;
 
-    CGFloat fontSize = 16.0 * s.fontScale;
-    if (W > 600.0) fontSize *= 1.15; // iPad 略大
+    CGFloat fontFactor = s.fontScale * (W > 600.0 ? 1.15 : 1.0); // iPad 略大
+    CGFloat fontSize = 16.0 * fontFactor;
     UIFont *font = [UIFont systemFontOfSize:fontSize weight:UIFontWeightBold];
     self.dFont = font;
 
@@ -211,8 +224,6 @@
     }
 
     NSDictionary *attrs = @{NSFontAttributeName: font};
-    BOOL remeasure = fabs(s.fontScale - self.measuredFontScale) > 0.001;
-    self.measuredFontScale = s.fontScale;
     double gap = 10.0;
     CGFloat baseSpeed = W / 6.0;     // 1.0x：约 6 秒穿过整屏
     if (baseSpeed < 30.0) baseSpeed = 30.0;
@@ -221,17 +232,23 @@
 
     for (NPDanmakuItem *it in self.items) {
         it.lane = -1;
-        it.width = 0;
         it.duration = 0;
         it.speed = 0;
-        if (it.text.length == 0) continue;
-
-        // 字号没变时复用上次测量宽度，拖动速度/显示区域滑块时几乎零开销
-        CGFloat w = it.width;
-        if (remeasure || w <= 0.0) {
-            w = ceil([it.text sizeWithAttributes:attrs].width) + 6.0;
-            it.width = w;
+        if (it.text.length == 0) {
+            it.width = 0;
+            continue;
         }
+
+        // 文字宽度只测一次，字号变化按比例缩放，拖动字号/速度/区域滑块零测量开销
+        CGFloat w;
+        if (it.baseWidth > 0.0) {
+            w = ceil(it.baseWidth * fontFactor) + 6.0;
+        } else {
+            CGFloat raw = ceil([it.text sizeWithAttributes:attrs].width);
+            it.baseWidth = raw / fontFactor;
+            w = raw + 6.0;
+        }
+        it.width = w;
         double t = it.time;
         int mode = it.mode;
 
@@ -302,17 +319,19 @@
         s.antiOcclusion != self.layoutAntiOcclusion) {
         [self clearVisibleLabels];
         [self performLayoutWithSize:size];
+        self.lastTickTime = NAN;
     }
 
-    double t = 0.0;
     id mp = self.mediaPlayer;
     if (!mp) {
         [self clearVisibleLabels];
         return;
     }
-    t = [mp currentPlaybackTime];
-    t += s.timeOffset;
+    double t = [mp currentPlaybackTime] + s.timeOffset;
     if (!isfinite(t)) return;
+    // 暂停/静止时播放时间不变：跳过整帧计算，避免无意义占用 CPU
+    if (t == self.lastTickTime) return;
+    self.lastTickTime = t;
 
     NSArray<NPDanmakuItem *> *items = self.items;
     NSUInteger count = items.count;
@@ -320,6 +339,10 @@
     CGFloat H = self.bounds.size.height;
     CGFloat laneH = self.laneHeight;
     NSInteger lanes = self.laneCount;
+    CGFloat lh = ceil(self.dFont.lineHeight);
+    CGFloat usableH = s.antiOcclusion ? H * 0.78 : H;
+    CGRect faceZone = CGRectMake(W * 0.28, H * 0.18, W * 0.44, H * 0.47);
+    BOOL avoidFace = s.antiOcclusion;
 
     // 二分查找第一个可能仍在屏幕上的弹幕
     double lowerTime = t - self.maxDuration - 0.5;
@@ -330,11 +353,11 @@
         else hi = mid;
     }
 
-    // 防遮挡：中央人脸安全区（底部字幕区已通过 usableH 留空）
-    CGRect faceZone = CGRectMake(W * 0.28, H * 0.18, W * 0.44, H * 0.47);
-    BOOL avoidFace = s.antiOcclusion;
+    NSMutableIndexSet *curr = self.scratchIndices;
+    [curr removeAllIndexes];
+    NSMutableArray *slots = self.slotLabels;
+    id nullObj = [NSNull null];
 
-    NSMutableSet<NSNumber *> *active = [NSMutableSet set];
     for (NSUInteger i = lo; i < count; i++) {
         NPDanmakuItem *it = items[i];
         if (it.time > t) break;
@@ -343,11 +366,9 @@
         if (elapsed < 0 || elapsed >= it.duration) continue;
 
         CGRect frame;
-        CGFloat lh = ceil(self.dFont.lineHeight);
         if (it.mode == 4 || it.mode == 5) {
             CGFloat x = (W - it.width) * 0.5;
             CGFloat y;
-            CGFloat usableH = s.antiOcclusion ? H * 0.78 : H;
             if (it.mode == 5) {
                 y = it.lane * laneH + (laneH - lh) * 0.5;
             } else {
@@ -362,29 +383,35 @@
             frame = CGRectMake(x, y, it.width, lh);
         }
 
-        NSNumber *key = @(i);
-        [active addObject:key];
-        UILabel *label = self.visibleLabels[key];
-        if (!label) {
+        UILabel *label;
+        id slot = i < slots.count ? slots[i] : nullObj;
+        if (slot == nullObj) {
             label = [self dequeueLabel];
             [self configureLabel:label item:it];
-            self.visibleLabels[key] = label;
+            if (i < slots.count) slots[i] = label;
+        } else {
+            label = (UILabel *)slot;
         }
+        [curr addIndex:i];
         label.frame = frame;
         label.hidden = avoidFace && CGRectIntersectsRect(frame, faceZone);
     }
 
-    // 回收离屏弹幕
-    if (self.visibleLabels.count > active.count) {
-        NSArray<NSNumber *> *keys = [self.visibleLabels.allKeys copy];
-        for (NSNumber *key in keys) {
-            if (![active containsObject:key]) {
-                UILabel *label = self.visibleLabels[key];
-                [self recycleLabel:label];
-                [self.visibleLabels removeObjectForKey:key];
+    // 只回收上一帧在屏、这一帧离开屏幕的弹幕
+    NSMutableIndexSet *prev = self.activeIndices;
+    if (prev.count > 0) {
+        [prev enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+            if (![curr containsIndex:idx] && idx < slots.count) {
+                id obj = slots[idx];
+                if (obj != nullObj) {
+                    [self recycleLabel:(UILabel *)obj];
+                    slots[idx] = nullObj;
+                }
             }
-        }
+        }];
     }
+    self.activeIndices = curr;
+    self.scratchIndices = prev;
 }
 
 #pragma mark - Label 复用
@@ -417,10 +444,18 @@
 }
 
 - (void)clearVisibleLabels {
-    for (UILabel *label in self.visibleLabels.allValues) {
-        [self recycleLabel:label];
-    }
-    [self.visibleLabels removeAllObjects];
+    NSMutableArray *slots = self.slotLabels;
+    [self.activeIndices enumerateIndexesUsingBlock:^(NSUInteger idx, BOOL *stop) {
+        if (idx < slots.count) {
+            id obj = slots[idx];
+            if (obj != [NSNull null]) {
+                [self recycleLabel:(UILabel *)obj];
+                slots[idx] = [NSNull null];
+            }
+        }
+    }];
+    [self.activeIndices removeAllIndexes];
+    [self.scratchIndices removeAllIndexes];
 }
 
 - (void)configureLabel:(UILabel *)label item:(NPDanmakuItem *)item {

@@ -8,7 +8,8 @@
   1. **本地同名片**：`Documents/Danmaku/<视频名>.xml|json`，或与视频同目录的 `<视频名>.xml|json`、`<视频名>.danmaku.xml|json`
   2. **缓存**：上次匹配成功的结果缓存到 `Documents/Danmaku/cache/`，再次打开秒加载
   3. **B站公开弹幕源（默认，无需注册/审核）**：按文件名识别番剧名与季/集数，调用 B站公开搜索 / 番剧详情接口自动匹配，并拉取 `comment.bilibili.com/<cid>.xml` 弹幕
-  4. **弹弹play 自动匹配（可选，配置凭证后优先）**：本地文件取前 16MB 计算 MD5 + 文件名/大小调用 `/api/v2/match`，匹配成功后拉取 `/api/v2/comment/{episodeId}?withRelated=true&chConvert=1`
+  4. **腾讯视频公开弹幕源（无需注册，B站没有时自动回退）**：调用腾讯视频搜索接口匹配专辑/剧集，并拉取 `dm.video.qq.com` 弹幕分段
+  5. **弹弹play 自动匹配（可选，配置凭证后优先）**：本地文件取前 16MB 计算 MD5 + 文件名/大小调用 `/api/v2/match`，匹配成功后拉取 `/api/v2/comment/{episodeId}?withRelated=true&chConvert=1`
 - 手动操作：在播放画面**三击屏幕**打开弹幕菜单
   - 开启 / 关闭弹幕
   - 搜索弹幕（输入番剧名 → 选择剧集 → 加载，并缓存到当前视频）
@@ -28,7 +29,7 @@
 
 ## 在线弹幕源
 
-- **默认：B站公开弹幕源**，不需要注册、不需要 AppId / AppSecret、不需要审核。打开视频时会按文件名自动搜索匹配，三击菜单里的「搜索弹幕」也会使用 B站搜索。
+- **默认：B站 + 腾讯视频公开弹幕源**，不需要注册、不需要 AppId / AppSecret、不需要审核。打开视频时会按文件名自动匹配（先 B站，B站没有时自动回退腾讯视频），三击菜单里的「搜索弹幕」也会使用这些公开源。
 - **可选：弹弹play**。弹弹play 开放平台要求每个应用携带 `X-AppId / X-Timestamp / X-Signature`（签名算法：`base64(sha256(AppId + Timestamp + Path + AppSecret))`，已实现）。到 <https://dev.dandanplay.com/> 申请后，在 nPlayer 播放页三击屏幕 →「弹幕设置…」填入 AppId / AppSecret，会优先使用弹弹play；未填写或请求失败时自动回退 B站源。
 
 ## 本地弹幕怎么放
@@ -71,5 +72,5 @@ THEOS=$HOME/theos ./build.sh /path/to/nPlayer_3.13.0.ipa
 
 - 弹幕只显示在设备本地画面上（AirPlay 投屏 / 画中画不包含弹幕层）。
 - 弹幕层依赖播放器的 `currentPlaybackTime`，拖动进度条后会自动按新时间重算显示。
-- B站公开接口无需登录即可搜索番剧/影视并获取弹幕；少数未收录或受版权限制的剧集可能搜不到，此时可三击屏幕手动搜索，或把同名 XML/JSON 弹幕放进 `Documents/Danmaku/`。
+- B站 / 腾讯视频公开接口无需登录即可搜索并获取弹幕；少数未收录或受版权限制的剧集可能搜不到，此时可三击屏幕手动搜索，或把同名 XML/JSON 弹幕放进 `Documents/Danmaku/`。
 - 弹弹play 接口为可选增强，需要自行申请 AppId / AppSecret（官方已关闭无鉴权调用）。

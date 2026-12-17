@@ -343,7 +343,7 @@ void NPDanmakuShowToast(NSString *text) {
     note.font = [UIFont systemFontOfSize:12.0];
     note.textColor = [UIColor secondaryLabelColor];
     note.text = @"· 本地弹幕：把与视频同名的 .xml 或 .json 弹幕文件放到「文件」App 中 nPlayer/Documents/Danmaku/ 目录（或视频所在目录），打开视频会自动加载。\n"
-                @"· 在线弹幕：默认使用B站公开弹幕源自动匹配/搜索（无需注册）；填写弹弹play AppId / AppSecret 后优先使用弹弹play。\n"
+                @"· 在线弹幕：默认使用B站 / 腾讯视频公开弹幕源自动匹配（无需注册，B站没有时自动回退腾讯视频）；填写弹弹play AppId / AppSecret 后优先使用弹弹play。\n"
                 @"· 在播放界面三击屏幕可随时打开弹幕菜单。";
     [_stack addArrangedSubview:note];
 
@@ -469,7 +469,7 @@ static void NPDanmakuPresentSettings(void) {
 static void NPDanmakuPromptSearch(NPDanmakuOverlayView *overlay) {
     NSString *defaultKeyword = [overlay.videoName stringByDeletingPathExtension];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"搜索弹幕"
-                                                                   message:@"输入番剧 / 剧集名称（未配置弹弹play时使用B站公开源）"
+                                                                   message:@"输入番剧 / 剧集名称（未配置弹弹play时使用B站 / 腾讯视频公开源）"
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
         tf.text = defaultKeyword;

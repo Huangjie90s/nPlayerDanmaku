@@ -29,6 +29,8 @@
 @property (nonatomic, assign) CGFloat layoutArea;
 @property (nonatomic, assign) double maxDuration;
 @property (nonatomic, assign) BOOL needsRelayout;
+@property (nonatomic, assign) BOOL layoutAntiOcclusion;
+@property (nonatomic, assign) CGFloat measuredFontScale;
 @end
 
 @implementation NPDanmakuOverlayView
@@ -84,6 +86,7 @@
     if (self.layoutFontScale != s.fontScale ||
         self.layoutSpeed != s.speed ||
         self.layoutArea != s.areaRatio ||
+        self.layoutAntiOcclusion != s.antiOcclusion ||
         self.layoutW != self.bounds.size.width ||
         self.layoutH != self.bounds.size.height) {
         self.needsRelayout = YES;
@@ -94,7 +97,7 @@
     } else if (!s.enabled) {
         [self clearVisibleLabels];
     }
-    [self setNeedsLayout];
+    if (self.needsRelayout) [self setNeedsLayout];
 }
 
 - (void)showMenu {
@@ -124,7 +127,8 @@
         fabs(size.height - self.layoutH) > 0.5 ||
         fabs(s.fontScale - self.layoutFontScale) > 0.001 ||
         fabs(s.speed - self.layoutSpeed) > 0.001 ||
-        fabs(s.areaRatio - self.layoutArea) > 0.001) {
+        fabs(s.areaRatio - self.layoutArea) > 0.001 ||
+        s.antiOcclusion != self.layoutAntiOcclusion) {
         [self clearVisibleLabels];
         [self performLayoutWithSize:size];
     }
@@ -159,6 +163,7 @@
     self.layoutFontScale = s.fontScale;
     self.layoutSpeed = s.speed;
     self.layoutArea = s.areaRatio;
+    self.layoutAntiOcclusion = s.antiOcclusion;
     self.needsRelayout = NO;
 
     CGFloat fontSize = 16.0 * s.fontScale;
@@ -167,7 +172,8 @@
     self.dFont = font;
 
     CGFloat lineH = ceil(font.lineHeight) + 4.0;
-    NSInteger lanes = (NSInteger)floor((H * s.areaRatio) / lineH);
+    CGFloat usableH = s.antiOcclusion ? H * 0.78 : H; // 防遮挡：底部约 22% 留给字幕/控制区
+    NSInteger lanes = (NSInteger)floor((usableH * s.areaRatio) / lineH);
     if (lanes < 1) lanes = 1;
     if (lanes > 48) lanes = 48;
     self.laneHeight = lineH;
@@ -183,6 +189,8 @@
     }
 
     NSDictionary *attrs = @{NSFontAttributeName: font};
+    BOOL remeasure = fabs(s.fontScale - self.measuredFontScale) > 0.001;
+    self.measuredFontScale = s.fontScale;
     double gap = 10.0;
     CGFloat baseSpeed = W / 6.0;     // 1.0x：约 6 秒穿过整屏
     if (baseSpeed < 30.0) baseSpeed = 30.0;
@@ -196,8 +204,12 @@
         it.speed = 0;
         if (it.text.length == 0) continue;
 
-        CGFloat w = ceil([it.text sizeWithAttributes:attrs].width) + 6.0;
-        it.width = w;
+        // 字号没变时复用上次测量宽度，拖动速度/显示区域滑块时几乎零开销
+        CGFloat w = it.width;
+        if (remeasure || w <= 0.0) {
+            w = ceil([it.text sizeWithAttributes:attrs].width) + 6.0;
+            it.width = w;
+        }
         double t = it.time;
         int mode = it.mode;
 
@@ -264,7 +276,8 @@
 
     if (self.needsRelayout ||
         fabs(size.width - self.layoutW) > 0.5 ||
-        fabs(size.height - self.layoutH) > 0.5) {
+        fabs(size.height - self.layoutH) > 0.5 ||
+        s.antiOcclusion != self.layoutAntiOcclusion) {
         [self clearVisibleLabels];
         [self performLayoutWithSize:size];
     }
@@ -308,11 +321,12 @@
         if (it.mode == 4 || it.mode == 5) {
             CGFloat x = (W - it.width) * 0.5;
             CGFloat y;
+            CGFloat usableH = s.antiOcclusion ? H * 0.78 : H;
             if (it.mode == 5) {
                 y = it.lane * laneH + (laneH - lh) * 0.5;
             } else {
                 NSInteger k = lanes - 1 - it.lane;
-                y = H - (k + 1) * laneH + (laneH - lh) * 0.5;
+                y = usableH - (k + 1) * laneH + (laneH - lh) * 0.5;
             }
             frame = CGRectMake(x, y, it.width, lh);
         } else {

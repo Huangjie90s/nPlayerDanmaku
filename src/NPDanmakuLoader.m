@@ -812,6 +812,35 @@ static NSString *NPTencentSeasonText(NSInteger season) {
 
 #pragma mark 自动加载
 
+- (void)startPublicMatchForOverlay:(NPDanmakuOverlayView *)overlay name:(NSString *)name generation:(NSInteger)gen {
+    NPDanmakuSettings *st = [NPDanmakuSettings shared];
+    if (st.bilibiliEnabled) {
+        [self matchBilibiliForOverlay:overlay name:name generation:gen];
+        return;
+    }
+    if (st.tencentEnabled) {
+        [self matchTencentForOverlay:overlay name:name generation:gen];
+        return;
+    }
+    __weak NPDanmakuOverlayView *weakOverlay = overlay;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (weakOverlay.loadGeneration == gen)
+            NPDanmakuShowToast(@"在线弹幕源已全部关闭（三击屏幕 → 弹幕设置）");
+    });
+}
+
+- (void)fallbackToTencentForOverlay:(NPDanmakuOverlayView *)overlay name:(NSString *)name generation:(NSInteger)gen {
+    if ([NPDanmakuSettings shared].tencentEnabled) {
+        [self matchTencentForOverlay:overlay name:name generation:gen];
+        return;
+    }
+    __weak NPDanmakuOverlayView *weakOverlay = overlay;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (weakOverlay.loadGeneration == gen)
+            NPDanmakuShowToast(@"未匹配到弹幕（三击屏幕可手动搜索）");
+    });
+}
+
 - (void)loadForOverlay:(NPDanmakuOverlayView *)overlay forceOnline:(BOOL)forceOnline {
     overlay.loadGeneration += 1;
     NSInteger gen = overlay.loadGeneration;
@@ -860,7 +889,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         NPDanmakuSettings *st = [NPDanmakuSettings shared];
         if (!st.autoMatch && !forceOnline) return;
         if (!st.appId.length || !st.appSecret.length) {
-            [self matchBilibiliForOverlay:strongOverlay name:name generation:gen];
+            [self startPublicMatchForOverlay:strongOverlay name:name generation:gen];
             return;
         }
 
@@ -890,7 +919,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         NPAPIPerform(req, ^(id json, NSString *err) {
             if (strongOverlay.loadGeneration != gen) return;
             if (err) {
-                [self matchBilibiliForOverlay:strongOverlay name:name generation:gen];
+                [self startPublicMatchForOverlay:strongOverlay name:name generation:gen];
                 return;
             }
             NSDictionary *match = nil;
@@ -902,7 +931,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
                 }
             }
             if (!match) {
-                [self matchBilibiliForOverlay:strongOverlay name:name generation:gen];
+                [self startPublicMatchForOverlay:strongOverlay name:name generation:gen];
                 return;
             }
             long long epId = [match[@"episodeId"] longLongValue];
@@ -917,6 +946,10 @@ static NSString *NPTencentSeasonText(NSInteger season) {
 #pragma mark B站自动匹配 / 获取
 
 - (void)matchBilibiliForOverlay:(NPDanmakuOverlayView *)overlay name:(NSString *)name generation:(NSInteger)gen {
+    if (![NPDanmakuSettings shared].bilibiliEnabled) {
+        [self fallbackToTencentForOverlay:overlay name:name generation:gen];
+        return;
+    }
     __weak NPDanmakuOverlayView *weakOverlay = overlay;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (weakOverlay.loadGeneration == gen) NPDanmakuShowToast(@"正在匹配B站弹幕…");
@@ -939,7 +972,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
             NSString *fallback = [(name ?: @"") stringByDeletingPathExtension];
             if (fallback.length && ![fallback isEqualToString:keyword]) cands = NPBiliSearchCandidates(fallback, &err);
             if (!cands.count) {
-                [self matchTencentForOverlay:strongOverlay name:name generation:gen];
+                [self fallbackToTencentForOverlay:strongOverlay name:name generation:gen];
                 return;
             }
         }
@@ -951,7 +984,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
             if (score > bestScore) { bestScore = score; best = c; }
         }
         if (!best || bestScore < 28.0) {
-            [self matchTencentForOverlay:strongOverlay name:name generation:gen];
+            [self fallbackToTencentForOverlay:strongOverlay name:name generation:gen];
             return;
         }
         [self fetchBilibiliEpisodeWithEpId:0
@@ -1090,11 +1123,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
                 }
             }
         }
-        if (results.count) {
-            if (completion) completion(results, nil);
-        } else {
-            [self searchTencentEpisodes:keyword completion:completion];
-        }
+        if (completion) completion(results.count ? results : nil, results.count ? nil : (err.length ? err : @"没有找到相关番剧"));
     });
 }
 
@@ -1299,6 +1328,25 @@ static NSString *NPTencentSeasonText(NSInteger season) {
 
 #pragma mark 搜索
 
+- (void)searchPublicEpisodes:(NSString *)keyword completion:(void (^)(NSArray<NSDictionary *> * _Nullable, NSString * _Nullable))completion {
+    NPDanmakuSettings *st = [NPDanmakuSettings shared];
+    BOOL bili = st.bilibiliEnabled, tencent = st.tencentEnabled;
+    if (bili) {
+        [self searchBilibiliEpisodes:keyword completion:^(NSArray<NSDictionary *> *results, NSString *err) {
+            if (results.count) {
+                if (completion) completion(results, nil);
+                return;
+            }
+            if (tencent) [self searchTencentEpisodes:keyword completion:completion];
+            else if (completion) completion(nil, err.length ? err : @"没有找到相关番剧");
+        }];
+    } else if (tencent) {
+        [self searchTencentEpisodes:keyword completion:completion];
+    } else if (completion) {
+        completion(nil, @"在线弹幕源已关闭（弹幕设置中开启）");
+    }
+}
+
 - (void)searchEpisodes:(NSString *)keyword completion:(void (^)(NSArray<NSDictionary *> *, NSString *))completion {
     NSString *kw = [keyword stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
     if (!kw.length) {
@@ -1311,12 +1359,12 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     NSString *query = [NSString stringWithFormat:@"anime=%@&episode=", encoded];
     NSMutableURLRequest *req = NPAPIRequest(@"/api/v2/search/episodes", query, @"GET", nil);
     if (!req) {
-        [self searchBilibiliEpisodes:kw completion:completion];
+        [self searchPublicEpisodes:kw completion:completion];
         return;
     }
     NPAPIPerform(req, ^(id json, NSString *err) {
         if (err) {
-            [self searchBilibiliEpisodes:kw completion:completion];
+            [self searchPublicEpisodes:kw completion:completion];
             return;
         }
         NSMutableArray<NSDictionary *> *results = [NSMutableArray array];
@@ -1360,7 +1408,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         if (results.count) {
             if (completion) completion(results, nil);
         } else {
-            [self searchBilibiliEpisodes:kw completion:completion];
+            [self searchPublicEpisodes:kw completion:completion];
         }
     });
 }

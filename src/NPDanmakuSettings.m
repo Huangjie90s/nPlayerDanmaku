@@ -13,6 +13,9 @@ static NSString * const kNPSpeed      = @"npdanmaku.speed";
 static NSString * const kNPAreaRatio  = @"npdanmaku.areaRatio";
 static NSString * const kNPTimeOffset = @"npdanmaku.timeOffset";
 static NSString * const kNPAutoMatch  = @"npdanmaku.autoMatch";
+static NSString * const kNPAntiOcclusion = @"npdanmaku.antiOcclusion";
+static NSString * const kNPBiliEnabled  = @"npdanmaku.bilibiliEnabled";
+static NSString * const kNPTencentEnabled = @"npdanmaku.tencentEnabled";
 static NSString * const kNPAppId      = @"npdanmaku.appId";
 static NSString * const kNPAppSecret  = @"npdanmaku.appSecret";
 
@@ -37,6 +40,9 @@ static NSString * const kNPAppSecret  = @"npdanmaku.appSecret";
             kNPAreaRatio:  @0.5,
             kNPTimeOffset: @0.0,
             kNPAutoMatch:  @YES,
+            kNPAntiOcclusion: @YES,
+            kNPBiliEnabled: @YES,
+            kNPTencentEnabled: @YES,
             kNPAppId:      @"",
             kNPAppSecret:  @"",
         }];
@@ -86,6 +92,15 @@ static NSString * const kNPAppSecret  = @"npdanmaku.appSecret";
 - (BOOL)autoMatch { return [[NSUserDefaults standardUserDefaults] boolForKey:kNPAutoMatch]; }
 - (void)setAutoMatch:(BOOL)v { [[NSUserDefaults standardUserDefaults] setBool:v forKey:kNPAutoMatch]; [self postChange]; }
 
+- (BOOL)antiOcclusion { return [[NSUserDefaults standardUserDefaults] boolForKey:kNPAntiOcclusion]; }
+- (void)setAntiOcclusion:(BOOL)v { [[NSUserDefaults standardUserDefaults] setBool:v forKey:kNPAntiOcclusion]; [self postChange]; }
+
+- (BOOL)bilibiliEnabled { return [[NSUserDefaults standardUserDefaults] boolForKey:kNPBiliEnabled]; }
+- (void)setBilibiliEnabled:(BOOL)v { [[NSUserDefaults standardUserDefaults] setBool:v forKey:kNPBiliEnabled]; [self postChange]; }
+
+- (BOOL)tencentEnabled { return [[NSUserDefaults standardUserDefaults] boolForKey:kNPTencentEnabled]; }
+- (void)setTencentEnabled:(BOOL)v { [[NSUserDefaults standardUserDefaults] setBool:v forKey:kNPTencentEnabled]; [self postChange]; }
+
 - (NSString *)appId { return [[NSUserDefaults standardUserDefaults] stringForKey:kNPAppId] ?: @""; }
 - (void)setAppId:(NSString *)v {
     [[NSUserDefaults standardUserDefaults] setObject:(v ?: @"") forKey:kNPAppId]; [self postChange];
@@ -105,6 +120,9 @@ static NSString * const kNPAppSecret  = @"npdanmaku.appSecret";
     [d setDouble:0.5 forKey:kNPAreaRatio];
     [d setDouble:0.0 forKey:kNPTimeOffset];
     [d setBool:YES forKey:kNPAutoMatch];
+    [d setBool:YES forKey:kNPAntiOcclusion];
+    [d setBool:YES forKey:kNPBiliEnabled];
+    [d setBool:YES forKey:kNPTencentEnabled];
     [self postChange];
 }
 

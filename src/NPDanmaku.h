@@ -32,7 +32,10 @@ NS_ASSUME_NONNULL_BEGIN
 @property (nonatomic, assign) CGFloat speed;       // 0.5 ~ 2.0
 @property (nonatomic, assign) CGFloat areaRatio;   // 0.25 ~ 1.0
 @property (nonatomic, assign) double timeOffset;   // 秒，-5 ~ +5
-@property (nonatomic, assign) BOOL autoMatch;      // 自动调用弹弹play匹配
+@property (nonatomic, assign) BOOL autoMatch;      // 打开视频时自动匹配在线弹幕
+@property (nonatomic, assign) BOOL antiOcclusion;  // 弹幕防遮挡：底部留空，避开字幕/控制区
+@property (nonatomic, assign) BOOL bilibiliEnabled;// 启用 B站公开弹幕源
+@property (nonatomic, assign) BOOL tencentEnabled; // 启用腾讯视频公开弹幕源
 @property (nonatomic, copy) NSString *appId;       // 弹弹play AppId
 @property (nonatomic, copy) NSString *appSecret;   // 弹弹play AppSecret
 

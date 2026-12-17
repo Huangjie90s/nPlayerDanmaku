@@ -174,8 +174,32 @@ void NPDanmakuShowToast(NSString *text) {
     return l;
 }
 
+- (UIView *)switchBoxWithTitle:(NSString *)title on:(BOOL)on action:(SEL)action {
+    UIView *box = [[UIView alloc] init];
+    box.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
+    box.layer.cornerRadius = 10.0;
+    UILabel *label = [self titleLabel:title];
+    label.translatesAutoresizingMaskIntoConstraints = NO;
+    label.numberOfLines = 0;
+    UISwitch *sw = [[UISwitch alloc] init];
+    sw.translatesAutoresizingMaskIntoConstraints = NO;
+    sw.on = on;
+    [sw addTarget:self action:action forControlEvents:UIControlEventValueChanged];
+    [box addSubview:label];
+    [box addSubview:sw];
+    [NSLayoutConstraint activateConstraints:@[
+        [label.leadingAnchor constraintEqualToAnchor:box.leadingAnchor constant:16.0],
+        [label.centerYAnchor constraintEqualToAnchor:box.centerYAnchor],
+        [label.trailingAnchor constraintLessThanOrEqualToAnchor:sw.leadingAnchor constant:-8.0],
+        [sw.trailingAnchor constraintEqualToAnchor:box.trailingAnchor constant:-16.0],
+        [sw.topAnchor constraintEqualToAnchor:box.topAnchor constant:8.0],
+        [sw.bottomAnchor constraintEqualToAnchor:box.bottomAnchor constant:-8.0],
+    ]];
+    return box;
+}
+
 - (UIView *)sliderRowTitle:(NSString *)title min:(float)min max:(float)max step:(float)step value:(float)value
-                format:(NSString *(^)(float v))format onChange:(void (^)(float v))onChange {
+                continuous:(BOOL)continuous format:(NSString *(^)(float v))format onChange:(void (^)(float v))onChange {
     UIView *container = [[UIView alloc] init];
     UILabel *titleL = [self titleLabel:title];
     UILabel *valueL = [self valueLabel:format(value)];
@@ -186,6 +210,7 @@ void NPDanmakuShowToast(NSString *text) {
     slider.minimumValue = min;
     slider.maximumValue = max;
     slider.value = value;
+    slider.continuous = continuous; // 字号/速度/区域只在松手时重排，拖动不再卡顿
 
     __weak UILabel *weakValue = valueL;
     __weak UISlider *weakSlider = slider;
@@ -223,7 +248,6 @@ void NPDanmakuShowToast(NSString *text) {
         }];
         [slider addAction:action forControlEvents:UIControlEventValueChanged];
     } else {
-        slider.continuous = YES;
         [slider addTarget:self action:@selector(onLegacySlider:) forControlEvents:UIControlEventValueChanged];
         objc_setAssociatedObject(slider, "np_apply", apply, OBJC_ASSOCIATION_COPY_NONATOMIC);
     }
@@ -265,28 +289,41 @@ void NPDanmakuShowToast(NSString *text) {
 
     // 不透明度
     [_stack addArrangedSubview:[self sliderRowTitle:@"不透明度" min:0.2f max:1.0f step:0.01f value:(float)st.opacity
-        format:^NSString *(float v) { return [NSString stringWithFormat:@"%d%%", (int)roundf(v * 100.0f)]; }
+        continuous:YES format:^NSString *(float v) { return [NSString stringWithFormat:@"%d%%", (int)roundf(v * 100.0f)]; }
         onChange:^(float v) { [NPDanmakuSettings shared].opacity = v; }]];
 
     // 字号
     [_stack addArrangedSubview:[self sliderRowTitle:@"字号" min:0.6f max:1.8f step:0.05f value:(float)st.fontScale
-        format:^NSString *(float v) { return [NSString stringWithFormat:@"%.2fx", v]; }
+        continuous:NO format:^NSString *(float v) { return [NSString stringWithFormat:@"%.2fx", v]; }
         onChange:^(float v) { [NPDanmakuSettings shared].fontScale = v; }]];
 
     // 速度
     [_stack addArrangedSubview:[self sliderRowTitle:@"弹幕速度" min:0.5f max:2.0f step:0.05f value:(float)st.speed
-        format:^NSString *(float v) { return [NSString stringWithFormat:@"%.2fx", v]; }
+        continuous:NO format:^NSString *(float v) { return [NSString stringWithFormat:@"%.2fx", v]; }
         onChange:^(float v) { [NPDanmakuSettings shared].speed = v; }]];
 
     // 显示区域
     [_stack addArrangedSubview:[self sliderRowTitle:@"显示区域（占画面高度）" min:0.25f max:1.0f step:0.25f value:(float)st.areaRatio
-        format:^NSString *(float v) { return [NSString stringWithFormat:@"%d%%", (int)roundf(v * 100.0f)]; }
+        continuous:NO format:^NSString *(float v) { return [NSString stringWithFormat:@"%d%%", (int)roundf(v * 100.0f)]; }
         onChange:^(float v) { [NPDanmakuSettings shared].areaRatio = v; }]];
 
     // 时间偏移
     [_stack addArrangedSubview:[self sliderRowTitle:@"时间偏移" min:-5.0f max:5.0f step:0.5f value:(float)st.timeOffset
-        format:^NSString *(float v) { return [NSString stringWithFormat:@"%+.1fs", v]; }
+        continuous:YES format:^NSString *(float v) { return [NSString stringWithFormat:@"%+.1fs", v]; }
         onChange:^(float v) { [NPDanmakuSettings shared].timeOffset = v; }]];
+
+    // 弹幕防遮挡
+    [_stack addArrangedSubview:[self switchBoxWithTitle:@"弹幕防遮挡（底部留空约 22%，避开字幕/控制区）"
+                                                    on:st.antiOcclusion
+                                                action:@selector(onAntiOcclusionSwitch:)]];
+
+    // 公开弹幕源独立开关
+    UILabel *sourceSection = [self titleLabel:@"公开弹幕源（无需注册 / 审核）"];
+    sourceSection.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
+    sourceSection.textColor = [UIColor secondaryLabelColor];
+    [_stack addArrangedSubview:sourceSection];
+    [_stack addArrangedSubview:[self switchBoxWithTitle:@"启用 B站弹幕源" on:st.bilibiliEnabled action:@selector(onBiliSwitch:)]];
+    [_stack addArrangedSubview:[self switchBoxWithTitle:@"启用腾讯视频弹幕源" on:st.tencentEnabled action:@selector(onTencentSwitch:)]];
 
     // 弹弹play 凭证
     UILabel *section = [self titleLabel:@"弹弹play 开放平台（可选，填写后优先使用）"];
@@ -343,7 +380,8 @@ void NPDanmakuShowToast(NSString *text) {
     note.font = [UIFont systemFontOfSize:12.0];
     note.textColor = [UIColor secondaryLabelColor];
     note.text = @"· 本地弹幕：把与视频同名的 .xml 或 .json 弹幕文件放到「文件」App 中 nPlayer/Documents/Danmaku/ 目录（或视频所在目录），打开视频会自动加载。\n"
-                @"· 在线弹幕：默认使用B站 / 腾讯视频公开弹幕源自动匹配（无需注册，B站没有时自动回退腾讯视频）；填写弹弹play AppId / AppSecret 后优先使用弹弹play。\n"
+                @"· 在线弹幕：B站 / 腾讯视频公开弹幕源可分别开关（默认都开，B站没有时回退腾讯视频，无需注册）；填写弹弹play AppId / AppSecret 后优先使用弹弹play。\n"
+                @"· 弹幕防遮挡：开启后弹幕区域底部留空约 22%，避免弹幕遮挡底部字幕/播放控制条。\n"
                 @"· 在播放界面三击屏幕可随时打开弹幕菜单。";
     [_stack addArrangedSubview:note];
 
@@ -384,6 +422,18 @@ void NPDanmakuShowToast(NSString *text) {
 
 - (void)onAutoSwitch:(UISwitch *)sw {
     [NPDanmakuSettings shared].autoMatch = sw.on;
+}
+
+- (void)onAntiOcclusionSwitch:(UISwitch *)sw {
+    [NPDanmakuSettings shared].antiOcclusion = sw.on;
+}
+
+- (void)onBiliSwitch:(UISwitch *)sw {
+    [NPDanmakuSettings shared].bilibiliEnabled = sw.on;
+}
+
+- (void)onTencentSwitch:(UISwitch *)sw {
+    [NPDanmakuSettings shared].tencentEnabled = sw.on;
 }
 
 - (void)onReset {

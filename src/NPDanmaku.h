@@ -67,9 +67,12 @@ extern NSString * const NPDanmakuSettingsDidChangeNotification;
 /// 自动加载：本地同名片 -> 缓存 -> 弹弹play 自动匹配
 - (void)loadForOverlay:(NPDanmakuOverlayView *)overlay forceOnline:(BOOL)forceOnline;
 
-/// 手动搜索番剧/剧集
+/// 手动搜索番剧/剧集（已配置弹弹play时优先弹弹play，否则使用B站公开源）
 - (void)searchEpisodes:(NSString *)keyword
             completion:(void (^)(NSArray<NSDictionary *> * _Nullable results, NSString * _Nullable errorMessage))completion;
+
+/// 手动加载搜索结果中的某一集（兼容弹弹play / B站结果）
+- (void)loadSearchResult:(NSDictionary *)result overlay:(NPDanmakuOverlayView *)overlay;
 
 /// 手动加载某个 episodeId 的弹幕（并缓存到当前视频）
 - (void)loadEpisode:(long long)episodeId

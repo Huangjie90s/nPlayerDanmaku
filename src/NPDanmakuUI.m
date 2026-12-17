@@ -289,7 +289,7 @@ void NPDanmakuShowToast(NSString *text) {
         onChange:^(float v) { [NPDanmakuSettings shared].timeOffset = v; }]];
 
     // 弹弹play 凭证
-    UILabel *section = [self titleLabel:@"弹弹play 开放平台（自动匹配 / 搜索弹幕）"];
+    UILabel *section = [self titleLabel:@"弹弹play 开放平台（可选，填写后优先使用）"];
     section.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightMedium];
     section.textColor = [UIColor secondaryLabelColor];
     [_stack addArrangedSubview:section];
@@ -343,7 +343,7 @@ void NPDanmakuShowToast(NSString *text) {
     note.font = [UIFont systemFontOfSize:12.0];
     note.textColor = [UIColor secondaryLabelColor];
     note.text = @"· 本地弹幕：把与视频同名的 .xml 或 .json 弹幕文件放到「文件」App 中 nPlayer/Documents/Danmaku/ 目录（或视频所在目录），打开视频会自动加载。\n"
-                @"· 在线弹幕：在 dev.dandanplay.com 免费申请 AppId / AppSecret 并填入上方，即可自动匹配及搜索弹幕。\n"
+                @"· 在线弹幕：默认使用B站公开弹幕源自动匹配/搜索（无需注册）；填写弹弹play AppId / AppSecret 后优先使用弹弹play。\n"
                 @"· 在播放界面三击屏幕可随时打开弹幕菜单。";
     [_stack addArrangedSubview:note];
 
@@ -467,22 +467,9 @@ static void NPDanmakuPresentSettings(void) {
 #pragma mark - 三击菜单
 
 static void NPDanmakuPromptSearch(NPDanmakuOverlayView *overlay) {
-    NPDanmakuSettings *st = [NPDanmakuSettings shared];
-    if (!st.appId.length || !st.appSecret.length) {
-        UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"需要配置弹弹play凭证"
-                                                                       message:@"搜索在线弹幕需要先填写弹弹play 开放平台的 AppId 和 AppSecret（可在 dev.dandanplay.com 免费申请）。"
-                                                                preferredStyle:UIAlertControllerStyleAlert];
-        [alert addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        [alert addAction:[UIAlertAction actionWithTitle:@"去设置" style:UIAlertActionStyleDefault handler:^(UIAlertAction *a) {
-            NPDanmakuPresentSettings();
-        }]];
-        NPDanmakuPresentViewController(alert);
-        return;
-    }
-
     NSString *defaultKeyword = [overlay.videoName stringByDeletingPathExtension];
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:@"搜索弹幕"
-                                                                   message:@"输入番剧 / 剧集名称"
+                                                                   message:@"输入番剧 / 剧集名称（未配置弹弹play时使用B站公开源）"
                                                             preferredStyle:UIAlertControllerStyleAlert];
     [alert addTextFieldWithConfigurationHandler:^(UITextField *tf) {
         tf.text = defaultKeyword;
@@ -499,9 +486,7 @@ static void NPDanmakuPromptSearch(NPDanmakuOverlayView *overlay) {
                 if (err) { NPDanmakuShowToast([NSString stringWithFormat:@"搜索失败：%@", err]); return; }
                 if (!results.count) { NPDanmakuShowToast(@"没有找到相关番剧"); return; }
                 NPDanmakuSearchViewController *vc = [[NPDanmakuSearchViewController alloc] initWithResults:results selection:^(NSDictionary *r) {
-                    long long eid = [r[@"episodeId"] longLongValue];
-                    if (eid <= 0) return;
-                    [[NPDanmakuLoader shared] loadEpisode:eid title:r[@"title"] ?: @"" overlay:weakOverlay];
+                    [[NPDanmakuLoader shared] loadSearchResult:r overlay:weakOverlay];
                 }];
                 UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
                 NPDanmakuPresentViewController(nav);

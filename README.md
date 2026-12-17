@@ -7,14 +7,15 @@
 - 自动加载弹幕（打开视频时）：
   1. **本地同名片**：`Documents/Danmaku/<视频名>.xml|json`，或与视频同目录的 `<视频名>.xml|json`、`<视频名>.danmaku.xml|json`
   2. **缓存**：上次匹配成功的结果缓存到 `Documents/Danmaku/cache/`，再次打开秒加载
-  3. **弹弹play 自动匹配**：本地文件取前 16MB 计算 MD5 + 文件名/大小调用 `/api/v2/match`，匹配成功后拉取 `/api/v2/comment/{episodeId}?withRelated=true&chConvert=1`
+  3. **B站公开弹幕源（默认，无需注册/审核）**：按文件名识别番剧名与季/集数，调用 B站公开搜索 / 番剧详情接口自动匹配，并拉取 `comment.bilibili.com/<cid>.xml` 弹幕
+  4. **弹弹play 自动匹配（可选，配置凭证后优先）**：本地文件取前 16MB 计算 MD5 + 文件名/大小调用 `/api/v2/match`，匹配成功后拉取 `/api/v2/comment/{episodeId}?withRelated=true&chConvert=1`
 - 手动操作：在播放画面**三击屏幕**打开弹幕菜单
   - 开启 / 关闭弹幕
   - 搜索弹幕（输入番剧名 → 选择剧集 → 加载，并缓存到当前视频）
   - 重新匹配当前视频
   - 弹幕设置
 - 渲染：滚动 / 顶部 / 底部弹幕；防重叠轨道分配；暂停、拖动进度、倍速自动同步；60fps CADisplayLink
-- 设置项（实时生效）：启停、不透明度、字号、弹幕速度、显示区域（25%/50%/75%/100%）、时间偏移（±5s）、自动匹配开关、弹弹play AppId / AppSecret
+- 设置项（实时生效）：启停、不透明度、字号、弹幕速度、显示区域（25%/50%/75%/100%）、时间偏移（±5s）、自动匹配开关、弹弹play AppId / AppSecret（可选）
 - 支持解析格式：B站 XML（`<d p="...">`）、弹弹play JSON（`comments[].p/m`）、B站播放器 JSON（`data.elems`）
 
 ## 安装
@@ -25,14 +26,10 @@
    - 已把 `NPlayerDanmaku.dylib` 放入 `Payload/nPlayer.app/`，给主程序添加 `LC_LOAD_DYLIB @executable_path/NPlayerDanmaku.dylib`，并用原 entitlements 重新 `ldid -S` 签名。
 2. **TrollFools 注入**：把 `dist/TrollFools/NPlayerDanmaku.dylib` 和 `NPlayerDanmaku.plist` 一起注入 nPlayer。
 
-## 弹弹play 凭证
+## 在线弹幕源
 
-弹弹play 开放平台要求每个应用携带 `X-AppId / X-Timestamp / X-Signature`（签名算法：`base64(sha256(AppId + Timestamp + Path + AppSecret))`，已实现）。
-
-1. 到 <https://dev.dandanplay.com/> 免费注册开发者并创建应用，获取 AppId / AppSecret。
-2. 在 nPlayer 播放页三击屏幕 →「弹幕设置…」→ 填入 AppId / AppSecret。
-
-不填凭证也可以使用：本地弹幕文件、或者三击菜单里的「弹幕设置」等本地功能。
+- **默认：B站公开弹幕源**，不需要注册、不需要 AppId / AppSecret、不需要审核。打开视频时会按文件名自动搜索匹配，三击菜单里的「搜索弹幕」也会使用 B站搜索。
+- **可选：弹弹play**。弹弹play 开放平台要求每个应用携带 `X-AppId / X-Timestamp / X-Signature`（签名算法：`base64(sha256(AppId + Timestamp + Path + AppSecret))`，已实现）。到 <https://dev.dandanplay.com/> 申请后，在 nPlayer 播放页三击屏幕 →「弹幕设置…」填入 AppId / AppSecret，会优先使用弹弹play；未填写或请求失败时自动回退 B站源。
 
 ## 本地弹幕怎么放
 
@@ -46,7 +43,7 @@ nPlayerDanmaku/
 │   ├── NPDanmaku.h            公共接口 / 设置 / 模型
 │   ├── NPDanmakuSettings.m    设置读写（NSUserDefaults）
 │   ├── NPDanmakuOverlay.m     弹幕渲染层（轨道分配 + CADisplayLink）
-│   ├── NPDanmakuLoader.m      本地/缓存/弹弹play API + XML/JSON 解析
+│   ├── NPDanmakuLoader.m      本地/缓存/B站公开源/弹弹play API + XML/JSON 解析
 │   ├── NPDanmakuUI.m          Toast / 三击菜单 / 设置页 / 搜索页
 │   └── NPDanmakuHook.m        Runtime Swizzle 钩子
 ├── NPlayerDanmaku.plist       TrollFools / MobileSubstrate 过滤器
@@ -74,4 +71,5 @@ THEOS=$HOME/theos ./build.sh /path/to/nPlayer_3.13.0.ipa
 
 - 弹幕只显示在设备本地画面上（AirPlay 投屏 / 画中画不包含弹幕层）。
 - 弹幕层依赖播放器的 `currentPlaybackTime`，拖动进度条后会自动按新时间重算显示。
-- 弹弹play 接口需要自行申请 AppId / AppSecret（官方已关闭无鉴权调用）。
+- B站公开接口无需登录即可搜索番剧/影视并获取弹幕；少数未收录或受版权限制的剧集可能搜不到，此时可三击屏幕手动搜索，或把同名 XML/JSON 弹幕放进 `Documents/Danmaku/`。
+- 弹弹play 接口为可选增强，需要自行申请 AppId / AppSecret（官方已关闭无鉴权调用）。

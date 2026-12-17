@@ -210,32 +210,18 @@ void NPDanmakuShowToast(NSString *text) {
     slider.minimumValue = min;
     slider.maximumValue = max;
     slider.value = value;
-    slider.continuous = YES; // 拖动时数字实时跟随；重排类参数用下面的防抖延迟应用
+    slider.continuous = YES; // 拖动时数字实时跟随；重排参数仅在松手时应用
 
     __weak UILabel *weakValue = valueL;
     __weak UISlider *weakSlider = slider;
-    void (^apply)(void) = ^{
+    // commit=YES 时才真正写设置并触发重排；拖动过程只更新数字，保证滑块顺滑
+    void (^update)(BOOL) = ^(BOOL commit) {
         UISlider *ss = weakSlider;
         if (!ss) return;
         float v = ss.value;
-        if (step > 0.0001f) {
-            v = roundf(v / step) * step;
-            if (fabs(v - ss.value) > 0.001f) ss.value = v;
-        }
-        weakValue.text = format(v); // 数字先跟着滑块走
-        if (continuous) {
-            onChange(v);
-            return;
-        }
-        NSInteger gen = [objc_getAssociatedObject(ss, "np_slider_gen") integerValue] + 1;
-        objc_setAssociatedObject(ss, "np_slider_gen", @(gen), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        __weak UISlider *ws = ss;
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            UISlider *s2 = ws;
-            if (!s2) return;
-            if ([objc_getAssociatedObject(s2, "np_slider_gen") integerValue] != gen) return;
-            onChange(v);
-        });
+        if (step > 0.0001f) v = roundf(v / step) * step;
+        weakValue.text = format(v);
+        if (commit) onChange(v);
     };
 
     [container addSubview:titleL];
@@ -246,6 +232,7 @@ void NPDanmakuShowToast(NSString *text) {
         [titleL.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:16.0],
         [valueL.centerYAnchor constraintEqualToAnchor:titleL.centerYAnchor],
         [valueL.trailingAnchor constraintEqualToAnchor:container.trailingAnchor constant:-16.0],
+        [valueL.widthAnchor constraintEqualToConstant:84.0],
         [valueL.leadingAnchor constraintGreaterThanOrEqualToAnchor:titleL.trailingAnchor constant:8.0],
         [slider.topAnchor constraintEqualToAnchor:titleL.bottomAnchor constant:6.0],
         [slider.leadingAnchor constraintEqualToAnchor:container.leadingAnchor constant:12.0],
@@ -254,15 +241,21 @@ void NPDanmakuShowToast(NSString *text) {
     ]];
 
     if (@available(iOS 14.0, *)) {
-        UIAction *action = [UIAction actionWithHandler:^(__kindof UIAction *a) {
-            apply();
+        UIAction *valueAction = [UIAction actionWithHandler:^(__kindof UIAction *a) {
+            update(continuous); // 不透明度/时间偏移实时生效；字号/速度/区域只刷新数字
         }];
-        [slider addAction:action forControlEvents:UIControlEventValueChanged];
+        [slider addAction:valueAction forControlEvents:UIControlEventValueChanged];
+
+        UIAction *endAction = [UIAction actionWithHandler:^(__kindof UIAction *a) {
+            if (!continuous) update(YES); // 松手后再重排，避免拖动中卡顿
+        }];
+        UIControlEvents endEvents = UIControlEventTouchUpInside | UIControlEventTouchUpOutside | UIControlEventTouchCancel;
+        [slider addAction:endAction forControlEvents:endEvents];
     } else {
+        objc_setAssociatedObject(slider, "np_update", update, OBJC_ASSOCIATION_COPY_NONATOMIC);
         [slider addTarget:self action:@selector(onLegacySlider:) forControlEvents:UIControlEventValueChanged];
-        objc_setAssociatedObject(slider, "np_apply", apply, OBJC_ASSOCIATION_COPY_NONATOMIC);
     }
-    (void)apply;
+    (void)update;
 
     container.backgroundColor = [UIColor secondarySystemGroupedBackgroundColor];
     container.layer.cornerRadius = 10.0;
@@ -270,8 +263,8 @@ void NPDanmakuShowToast(NSString *text) {
 }
 
 - (void)onLegacySlider:(UISlider *)slider {
-    void (^apply)(void) = objc_getAssociatedObject(slider, "np_apply");
-    if (apply) apply();
+    void (^update)(BOOL) = objc_getAssociatedObject(slider, "np_update");
+    if (update) update(NO);
 }
 
 - (void)buildRows {

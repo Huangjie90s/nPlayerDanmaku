@@ -60,6 +60,7 @@ extern NSString * const NPDanmakuSettingsDidChangeNotification;
 - (nullable instancetype)initWithCoder:(NSCoder *)coder NS_UNAVAILABLE;
 
 - (void)applyItems:(NSArray<NPDanmakuItem *> *)items;
+- (void)applyItems:(NSArray<NPDanmakuItem *> *)items source:(NSString *)source;
 - (void)reloadSettings;
 - (void)showMenu;
 @end

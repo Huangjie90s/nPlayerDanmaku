@@ -313,7 +313,7 @@ void NPDanmakuShowToast(NSString *text) {
         onChange:^(float v) { [NPDanmakuSettings shared].timeOffset = v; }]];
 
     // 弹幕防遮挡
-    [_stack addArrangedSubview:[self switchBoxWithTitle:@"弹幕防遮挡（底部留空约 22%，避开字幕/控制区）"
+    [_stack addArrangedSubview:[self switchBoxWithTitle:@"弹幕防遮挡（避开底部字幕/控制区 + 中央人脸区域）"
                                                     on:st.antiOcclusion
                                                 action:@selector(onAntiOcclusionSwitch:)]];
 
@@ -381,7 +381,7 @@ void NPDanmakuShowToast(NSString *text) {
     note.textColor = [UIColor secondaryLabelColor];
     note.text = @"· 本地弹幕：把与视频同名的 .xml 或 .json 弹幕文件放到「文件」App 中 nPlayer/Documents/Danmaku/ 目录（或视频所在目录），打开视频会自动加载。\n"
                 @"· 在线弹幕：B站 / 腾讯视频公开弹幕源可分别开关（默认都开，B站没有时回退腾讯视频，无需注册）；填写弹弹play AppId / AppSecret 后优先使用弹弹play。\n"
-                @"· 弹幕防遮挡：开启后弹幕区域底部留空约 22%，避免弹幕遮挡底部字幕/播放控制条。\n"
+                @"· 弹幕防遮挡：开启后底部约 22% 留空避开字幕/控制条，弹幕经过画面中央人脸区域时会自动隐藏。\n"
                 @"· 在播放界面三击屏幕可随时打开弹幕菜单。";
     [_stack addArrangedSubview:note];
 

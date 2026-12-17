@@ -31,6 +31,7 @@
 @property (nonatomic, assign) BOOL needsRelayout;
 @property (nonatomic, assign) BOOL layoutAntiOcclusion;
 @property (nonatomic, assign) CGFloat measuredFontScale;
+@property (nonatomic, copy) NSString *sourceKind;
 @end
 
 @implementation NPDanmakuOverlayView
@@ -67,22 +68,31 @@
 
 #pragma mark - 公开方法
 
-- (void)applyItems:(NSArray<NPDanmakuItem *> *)items {
+- (void)applyItems:(NSArray<NPDanmakuItem *> *)items source:(NSString *)source {
+    self.sourceKind = source ?: @"";
     self.items = items ?: @[];
     [self clearVisibleLabels];
     self.needsRelayout = YES;
     [self setNeedsLayout];
-    if (self.window && self.items.count > 0) {
-        [self startDisplayLink];
-    } else if (self.items.count == 0) {
-        [self stopDisplayLink];
-    }
+    [self reloadSettings];
+}
+
+- (void)applyItems:(NSArray<NPDanmakuItem *> *)items {
+    [self applyItems:items source:self.sourceKind ?: @""];
+}
+
+- (BOOL)isSourceAllowedForSettings:(NPDanmakuSettings *)s {
+    if ([self.sourceKind isEqualToString:@"bilibili"]) return s.bilibiliEnabled;
+    if ([self.sourceKind isEqualToString:@"tencent"]) return s.tencentEnabled;
+    if ([self.sourceKind isEqualToString:@"public"]) return s.bilibiliEnabled || s.tencentEnabled;
+    return YES;
 }
 
 - (void)reloadSettings {
     NPDanmakuSettings *s = [NPDanmakuSettings shared];
+    BOOL sourceAllowed = [self isSourceAllowedForSettings:s];
     self.alpha = s.opacity;
-    self.hidden = !s.enabled;
+    self.hidden = !s.enabled || !sourceAllowed;
     if (self.layoutFontScale != s.fontScale ||
         self.layoutSpeed != s.speed ||
         self.layoutArea != s.areaRatio ||
@@ -92,9 +102,10 @@
         self.needsRelayout = YES;
         [self clearVisibleLabels];
     }
-    if (s.enabled && self.items.count > 0 && self.window) {
+    if (s.enabled && sourceAllowed && self.items.count > 0 && self.window) {
         [self startDisplayLink];
-    } else if (!s.enabled) {
+    } else if (!s.enabled || !sourceAllowed) {
+        [self stopDisplayLink];
         [self clearVisibleLabels];
     }
     if (self.needsRelayout) [self setNeedsLayout];
@@ -264,7 +275,7 @@
 
 - (void)onTick {
     NPDanmakuSettings *s = [NPDanmakuSettings shared];
-    if (!s.enabled || self.hidden || self.items.count == 0) {
+    if (!s.enabled || self.hidden || self.items.count == 0 || ![self isSourceAllowedForSettings:s]) {
         [self clearVisibleLabels];
         return;
     }
@@ -308,6 +319,10 @@
         else hi = mid;
     }
 
+    // 防遮挡：中央人脸安全区（底部字幕区已通过 usableH 留空）
+    CGRect faceZone = CGRectMake(W * 0.28, H * 0.18, W * 0.44, H * 0.47);
+    BOOL avoidFace = s.antiOcclusion;
+
     NSMutableSet<NSNumber *> *active = [NSMutableSet set];
     for (NSUInteger i = lo; i < count; i++) {
         NPDanmakuItem *it = items[i];
@@ -345,6 +360,7 @@
             self.visibleLabels[key] = label;
         }
         label.frame = frame;
+        label.hidden = avoidFace && CGRectIntersectsRect(frame, faceZone);
     }
 
     // 回收离屏弹幕

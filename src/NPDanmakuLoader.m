@@ -778,6 +778,22 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     return [self.cacheDir stringByAppendingPathComponent:file];
 }
 
+- (NSString *)cacheSourceForPath:(NSString *)path {
+    NSString *side = [path stringByAppendingString:@".source"];
+    NSString *src = [NSString stringWithContentsOfFile:side encoding:NSUTF8StringEncoding error:nil];
+    src = [src stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if (src.length) return src;
+    return @"public";
+}
+
+- (void)writeCacheSource:(NSString *)source forPath:(NSString *)path {
+    if (!path.length || !source.length) return;
+    [source writeToFile:[path stringByAppendingString:@".source"]
+               atomically:YES
+                 encoding:NSUTF8StringEncoding
+                    error:nil];
+}
+
 - (NSString *)findLocalDanmakuForURL:(NSURL *)url name:(NSString *)name {
     NSMutableArray<NSString *> *candidates = [NSMutableArray array];
     NSString *base = name ?: @"";
@@ -841,6 +857,15 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     });
 }
 
+- (BOOL)isCacheSourceEnabled:(NSString *)src {
+    NPDanmakuSettings *st = [NPDanmakuSettings shared];
+    if ([src isEqualToString:@"bilibili"]) return st.bilibiliEnabled;
+    if ([src isEqualToString:@"tencent"]) return st.tencentEnabled;
+    if ([src isEqualToString:@"public"]) return st.bilibiliEnabled || st.tencentEnabled;
+    if ([src isEqualToString:@"dandanplay"]) return st.appId.length > 0 && st.appSecret.length > 0;
+    return YES;
+}
+
 - (void)loadForOverlay:(NPDanmakuOverlayView *)overlay forceOnline:(BOOL)forceOnline {
     overlay.loadGeneration += 1;
     NSInteger gen = overlay.loadGeneration;
@@ -862,7 +887,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
                 if (items.count > 0) {
                     dispatch_async(dispatch_get_main_queue(), ^{
                         if (strongOverlay.loadGeneration != gen) return;
-                        [strongOverlay applyItems:items];
+                        [strongOverlay applyItems:items source:@"local"];
                         NPDanmakuShowToast([NSString stringWithFormat:@"已加载本地弹幕 · %@（%lu 条）", localPath.lastPathComponent, (unsigned long)items.count]);
                     });
                     return;
@@ -871,16 +896,19 @@ static NSString *NPTencentSeasonText(NSInteger season) {
             // 2. 缓存
             NSString *cachePath = [self cachePathForURL:url name:name];
             if (cachePath.length) {
-                NSData *data = [NSData dataWithContentsOfFile:cachePath];
-                if (data.length) {
-                    NSArray<NPDanmakuItem *> *items = [NPDanmakuLoader parseData:data fileName:name];
-                    if (items.count > 0) {
-                        dispatch_async(dispatch_get_main_queue(), ^{
-                            if (strongOverlay.loadGeneration != gen) return;
-                            [strongOverlay applyItems:items];
-                            NPDanmakuShowToast([NSString stringWithFormat:@"已加载缓存弹幕（%lu 条）", (unsigned long)items.count]);
-                        });
-                        return;
+                NSString *cacheSource = [self cacheSourceForPath:cachePath];
+                if ([self isCacheSourceEnabled:cacheSource]) {
+                    NSData *data = [NSData dataWithContentsOfFile:cachePath];
+                    if (data.length) {
+                        NSArray<NPDanmakuItem *> *items = [NPDanmakuLoader parseData:data fileName:name];
+                        if (items.count > 0) {
+                            dispatch_async(dispatch_get_main_queue(), ^{
+                                if (strongOverlay.loadGeneration != gen) return;
+                                [strongOverlay applyItems:items source:cacheSource];
+                                NPDanmakuShowToast([NSString stringWithFormat:@"已加载缓存弹幕（%lu 条）", (unsigned long)items.count]);
+                            });
+                            return;
+                        }
                     }
                 }
             }
@@ -1023,11 +1051,14 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     }
     if (saveCache && raw.length) {
         NSString *cachePath = [self cachePathForURL:overlay.videoURL name:overlay.videoName];
-        if (cachePath.length) [raw writeToFile:cachePath atomically:YES];
+        if (cachePath.length) {
+            [raw writeToFile:cachePath atomically:YES];
+            [self writeCacheSource:@"bilibili" forPath:cachePath];
+        }
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         if (weakOverlay.loadGeneration != gen) return;
-        [weakOverlay applyItems:items];
+        [weakOverlay applyItems:items source:@"bilibili"];
         NPDanmakuShowToast([NSString stringWithFormat:@"已加载B站弹幕 · %@（%lu 条）", title.length ? title : @"当前视频", (unsigned long)items.count]);
     });
 }
@@ -1207,11 +1238,14 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     }
     if (saveCache && raw.length) {
         NSString *cachePath = [self cachePathForURL:overlay.videoURL name:overlay.videoName];
-        if (cachePath.length) [raw writeToFile:cachePath atomically:YES];
+        if (cachePath.length) {
+            [raw writeToFile:cachePath atomically:YES];
+            [self writeCacheSource:@"tencent" forPath:cachePath];
+        }
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         if (weakOverlay.loadGeneration != gen) return;
-        [weakOverlay applyItems:items];
+        [weakOverlay applyItems:items source:@"tencent"];
         NPDanmakuShowToast([NSString stringWithFormat:@"已加载腾讯视频弹幕 · %@（%lu 条）", title.length ? title : @"当前视频", (unsigned long)items.count]);
     });
 }
@@ -1308,11 +1342,14 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         NSArray<NPDanmakuItem *> *items = [NPDanmakuLoader parseData:raw fileName:strongOverlay.videoName];
         if (saveCache && raw.length) {
             NSString *cachePath = [self cachePathForURL:strongOverlay.videoURL name:strongOverlay.videoName];
-            if (cachePath.length) [raw writeToFile:cachePath atomically:YES];
+            if (cachePath.length) {
+                [raw writeToFile:cachePath atomically:YES];
+                [self writeCacheSource:@"dandanplay" forPath:cachePath];
+            }
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (strongOverlay.loadGeneration != gen) return;
-            [strongOverlay applyItems:items];
+            [strongOverlay applyItems:items source:@"dandanplay"];
             NPDanmakuShowToast([NSString stringWithFormat:@"弹幕已加载 · %@（%lu 条）", title.length ? title : @"当前视频", (unsigned long)items.count]);
         });
     });

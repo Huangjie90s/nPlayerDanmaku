@@ -32,6 +32,7 @@
 @property (nonatomic, assign) BOOL layoutAntiOcclusion;
 @property (nonatomic, assign) CGFloat measuredFontScale;
 @property (nonatomic, copy) NSString *sourceKind;
+@property (nonatomic, assign) BOOL lastAnyPublicEnabled;
 @end
 
 @implementation NPDanmakuOverlayView
@@ -44,6 +45,8 @@
         _visibleLabels = [NSMutableDictionary dictionary];
         _reusableLabels = [NSMutableArray array];
         _needsRelayout = YES;
+        NPDanmakuSettings *initialSettings = [NPDanmakuSettings shared];
+        _lastAnyPublicEnabled = initialSettings.bilibiliEnabled || initialSettings.tencentEnabled;
         self.userInteractionEnabled = NO;
         self.backgroundColor = [UIColor clearColor];
         self.clipsToBounds = YES;
@@ -91,6 +94,14 @@
 - (void)reloadSettings {
     NPDanmakuSettings *s = [NPDanmakuSettings shared];
     BOOL sourceAllowed = [self isSourceAllowedForSettings:s];
+    BOOL anyPublicEnabled = s.bilibiliEnabled || s.tencentEnabled;
+    if (anyPublicEnabled && !self.lastAnyPublicEnabled &&
+        (self.videoURL || self.videoName.length) &&
+        (self.items.count == 0 || !sourceAllowed)) {
+        // 播放中重新打开公开源：没有弹幕就立刻自动加载
+        [[NPDanmakuLoader shared] reloadForSourceEnabled:self];
+    }
+    self.lastAnyPublicEnabled = anyPublicEnabled;
     self.alpha = s.opacity;
     self.hidden = !s.enabled || !sourceAllowed;
     if (self.layoutFontScale != s.fontScale ||

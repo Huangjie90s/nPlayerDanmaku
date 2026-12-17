@@ -210,15 +210,32 @@ void NPDanmakuShowToast(NSString *text) {
     slider.minimumValue = min;
     slider.maximumValue = max;
     slider.value = value;
-    slider.continuous = continuous; // 字号/速度/区域只在松手时重排，拖动不再卡顿
+    slider.continuous = YES; // 拖动时数字实时跟随；重排类参数用下面的防抖延迟应用
 
     __weak UILabel *weakValue = valueL;
     __weak UISlider *weakSlider = slider;
     void (^apply)(void) = ^{
-        float v = weakSlider.value;
-        if (step > 0.0001f) v = roundf(v / step) * step;
-        weakValue.text = format(v);
-        onChange(v);
+        UISlider *ss = weakSlider;
+        if (!ss) return;
+        float v = ss.value;
+        if (step > 0.0001f) {
+            v = roundf(v / step) * step;
+            if (fabs(v - ss.value) > 0.001f) ss.value = v;
+        }
+        weakValue.text = format(v); // 数字先跟着滑块走
+        if (continuous) {
+            onChange(v);
+            return;
+        }
+        NSInteger gen = [objc_getAssociatedObject(ss, "np_slider_gen") integerValue] + 1;
+        objc_setAssociatedObject(ss, "np_slider_gen", @(gen), OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+        __weak UISlider *ws = ss;
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.12 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+            UISlider *s2 = ws;
+            if (!s2) return;
+            if ([objc_getAssociatedObject(s2, "np_slider_gen") integerValue] != gen) return;
+            onChange(v);
+        });
     };
 
     [container addSubview:titleL];
@@ -238,13 +255,7 @@ void NPDanmakuShowToast(NSString *text) {
 
     if (@available(iOS 14.0, *)) {
         UIAction *action = [UIAction actionWithHandler:^(__kindof UIAction *a) {
-            UISlider *s = (UISlider *)a.sender;
-            if (step > 0.0001f) {
-                float v = roundf(s.value / step) * step;
-                if (fabs(v - s.value) > 0.001f) s.value = v;
-            }
-            weakValue.text = format(s.value);
-            onChange(s.value);
+            apply();
         }];
         [slider addAction:action forControlEvents:UIControlEventValueChanged];
     } else {

@@ -867,6 +867,14 @@ static NSString *NPTencentSeasonText(NSInteger season) {
 }
 
 - (void)loadForOverlay:(NPDanmakuOverlayView *)overlay forceOnline:(BOOL)forceOnline {
+    [self loadForOverlay:overlay forceOnline:forceOnline ignoreAutoMatch:NO];
+}
+
+- (void)reloadForSourceEnabled:(NPDanmakuOverlayView *)overlay {
+    [self loadForOverlay:overlay forceOnline:NO ignoreAutoMatch:YES];
+}
+
+- (void)loadForOverlay:(NPDanmakuOverlayView *)overlay forceOnline:(BOOL)forceOnline ignoreAutoMatch:(BOOL)ignoreAutoMatch {
     overlay.loadGeneration += 1;
     NSInteger gen = overlay.loadGeneration;
     NSURL *url = overlay.videoURL;
@@ -915,7 +923,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         }
 
         NPDanmakuSettings *st = [NPDanmakuSettings shared];
-        if (!st.autoMatch && !forceOnline) return;
+        if (!st.autoMatch && !forceOnline && !ignoreAutoMatch) return;
         if (!st.appId.length || !st.appSecret.length) {
             [self startPublicMatchForOverlay:strongOverlay name:name generation:gen];
             return;

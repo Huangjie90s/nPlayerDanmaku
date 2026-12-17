@@ -70,6 +70,8 @@ extern NSString * const NPDanmakuSettingsDidChangeNotification;
 
 /// 自动加载：本地同名片 -> 缓存 -> 弹弹play 自动匹配
 - (void)loadForOverlay:(NPDanmakuOverlayView *)overlay forceOnline:(BOOL)forceOnline;
+/// 播放中重新打开公开弹幕源时自动加载（优先本地/缓存，其次在线匹配）
+- (void)reloadForSourceEnabled:(NPDanmakuOverlayView *)overlay;
 
 /// 手动搜索番剧/剧集（已配置弹弹play时优先弹弹play，否则使用B站公开源）
 - (void)searchEpisodes:(NSString *)keyword

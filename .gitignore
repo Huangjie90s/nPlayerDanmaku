@@ -1,0 +1,6 @@
+.DS_Store
+.theos/
+.work/
+dist/
+*.ipa
+*.dylib

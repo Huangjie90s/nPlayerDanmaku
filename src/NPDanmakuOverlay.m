@@ -35,9 +35,7 @@
 @property (nonatomic, assign) double lastTickTime;
 @property (nonatomic, copy) NSString *sourceKind;
 @property (nonatomic, assign) BOOL lastAnyPublicEnabled;
-@property (nonatomic, assign) NSUInteger tickCounter;
-@property (nonatomic, assign) NSInteger slowStreak;
-@property (nonatomic, assign) NSInteger fastStreak;
+@property (nonatomic, assign) NSUInteger createdLabelCount;
 @end
 
 @implementation NPDanmakuOverlayView
@@ -67,6 +65,11 @@
         NPDanmakuSettings *s = [NPDanmakuSettings shared];
         self.alpha = s.opacity;
         self.hidden = !s.enabled;
+        // 预创建一批隐藏 label，避免播放中弹幕密集出现时临时创建 UIView 造成掉帧
+        for (int i = 0; i < 24; i++) {
+            UILabel *label = [self makeLabel];
+            [self.reusableLabels addObject:label];
+        }
     }
     return self;
 }
@@ -182,9 +185,6 @@
     if (self.displayLink) return;
     CADisplayLink *link = [CADisplayLink displayLinkWithTarget:self selector:@selector(onTick)];
     link.preferredFramesPerSecond = 60;
-    self.slowStreak = 0;
-    self.fastStreak = 0;
-    self.tickCounter = 0;
     [link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
     self.displayLink = link;
 }
@@ -315,12 +315,6 @@
     }
     CGSize size = self.bounds.size;
     if (size.width < 10.0 || size.height < 10.0) return;
-    // 不必每帧检查层级；弹幕层已在 layout hook 里保证置顶
-    self.tickCounter += 1;
-    if ((self.tickCounter % 30) == 0 && self.superview && self.superview.subviews.lastObject != self) {
-        [self.superview bringSubviewToFront:self];
-    }
-
     if (self.needsRelayout ||
         fabs(size.width - self.layoutW) > 0.5 ||
         fabs(size.height - self.layoutH) > 0.5 ||
@@ -340,7 +334,6 @@
     // 暂停/静止时播放时间不变：跳过整帧计算，避免无意义占用 CPU
     if (t == self.lastTickTime) return;
     self.lastTickTime = t;
-    CFTimeInterval tickStart = CACurrentMediaTime();
 
     NSArray<NPDanmakuItem *> *items = self.items;
     NSUInteger count = items.count;
@@ -425,33 +418,22 @@
     self.activeIndices = curr;
     self.scratchIndices = prev;
     [CATransaction commit];
-
-    // 自适应降帧：主线程渲染持续偏慢时降到 30fps，把时间留给视频解码；恢复后再回到 60fps
-    CFTimeInterval cost = CACurrentMediaTime() - tickStart;
-    CADisplayLink *link = self.displayLink;
-    if (link) {
-        if (cost > 0.010) {
-            self.slowStreak += 1;
-            self.fastStreak = 0;
-            if (self.slowStreak >= 20 && link.preferredFramesPerSecond > 30) {
-                link.preferredFramesPerSecond = 30;
-                self.slowStreak = 0;
-            }
-        } else if (cost < 0.005) {
-            self.fastStreak += 1;
-            self.slowStreak = 0;
-            if (self.fastStreak >= 180 && link.preferredFramesPerSecond < 60) {
-                link.preferredFramesPerSecond = 60;
-                self.fastStreak = 0;
-            }
-        } else {
-            self.slowStreak = 0;
-            self.fastStreak = 0;
-        }
-    }
 }
 
 #pragma mark - Label 复用
+
+- (UILabel *)makeLabel {
+    UILabel *label = [[UILabel alloc] initWithFrame:CGRectZero];
+    label.userInteractionEnabled = NO;
+    label.backgroundColor = [UIColor clearColor];
+    label.numberOfLines = 1;
+    label.lineBreakMode = NSLineBreakByClipping;
+    label.opaque = NO;
+    label.hidden = YES;
+    [self addSubview:label];
+    self.createdLabelCount += 1;
+    return label;
+}
 
 - (UILabel *)dequeueLabel {
     UILabel *label = [self.reusableLabels lastObject];
@@ -461,13 +443,8 @@
         label.hidden = NO;
         return label;
     }
-    label = [[UILabel alloc] initWithFrame:CGRectZero];
-    label.userInteractionEnabled = NO;
-    label.backgroundColor = [UIColor clearColor];
-    label.numberOfLines = 1;
-    label.lineBreakMode = NSLineBreakByClipping;
-    label.opaque = NO;
-    [self addSubview:label];
+    label = [self makeLabel];
+    label.hidden = NO;
     return label;
 }
 

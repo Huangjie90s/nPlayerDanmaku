@@ -1,0 +1,10 @@
+name = NPlayerDanmaku
+id = com.jiehuang.nplayerdanmaku
+version = 1.0.0
+architecture = iphoneos-arm64
+description = nPlayer 弹幕插件（弹弹play 自动匹配 / 本地 XML·JSON / 三击菜单 / 渲染设置）
+maintainer = jiehuang
+author = jiehuang
+section = Tweaks
+depends = firmware (>= 13.0)
+tag = role::enduser

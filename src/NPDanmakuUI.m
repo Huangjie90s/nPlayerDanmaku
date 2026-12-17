@@ -1,6 +1,6 @@
 //
 //  NPDanmakuUI.m
-//  Toast / 三击菜单 / 设置页 / 搜索页
+//  Toast / 双指长按弹幕菜单 / 设置页 / 搜索页
 //
 
 #import "NPDanmaku.h"
@@ -386,7 +386,7 @@ void NPDanmakuShowToast(NSString *text) {
     note.text = @"· 本地弹幕：把与视频同名的 .xml 或 .json 弹幕文件放到「文件」App 中 nPlayer/Documents/Danmaku/ 目录（或视频所在目录），打开视频会自动加载。\n"
                 @"· 在线弹幕：B站 / 腾讯视频公开弹幕源可分别开关（默认都开，B站没有时回退腾讯视频，无需注册）；填写弹弹play AppId / AppSecret 后优先使用弹弹play。\n"
                 @"· 弹幕防遮挡：开启后底部约 22% 留空避开字幕/控制条，弹幕经过画面中央人脸区域时会自动隐藏。\n"
-                @"· 在播放界面三击屏幕可随时打开弹幕菜单。";
+                @"· 在播放界面双指长按屏幕可随时打开弹幕菜单。";
     [_stack addArrangedSubview:note];
 
     // 恢复默认
@@ -518,7 +518,7 @@ static void NPDanmakuPresentSettings(void) {
 
 @end
 
-#pragma mark - 三击菜单
+#pragma mark - 弹幕菜单
 
 static void NPDanmakuPromptSearch(NPDanmakuOverlayView *overlay) {
     NSString *defaultKeyword = [overlay.videoName stringByDeletingPathExtension];

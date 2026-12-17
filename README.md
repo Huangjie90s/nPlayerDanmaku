@@ -12,7 +12,7 @@
   5. **B站 / 腾讯视频独立开关**：设置页可分别关闭任一公开源；关闭后自动隐藏当前来自该源的弹幕，播放中重新打开开关会自动加载/恢复当前视频弹幕；关闭 B站后自动直接走腾讯视频，两个都关闭时不会发起公开源请求，也不会加载旧的公开源缓存
   6. **弹幕防遮挡**：开启后底部约 22% 留空避开字幕/控制条，弹幕经过画面中央人脸区域时自动隐藏（可在设置页开关）
   5. **弹弹play 自动匹配（可选，配置凭证后优先）**：本地文件取前 16MB 计算 MD5 + 文件名/大小调用 `/api/v2/match`，匹配成功后拉取 `/api/v2/comment/{episodeId}?withRelated=true&chConvert=1`
-- 手动操作：在播放画面**三击屏幕**打开弹幕菜单
+- 手动操作：在播放画面**双指长按屏幕**打开弹幕菜单
   - 开启 / 关闭弹幕
   - 搜索弹幕（输入番剧名 → 选择剧集 → 加载，并缓存到当前视频）
   - 重新匹配当前视频
@@ -31,10 +31,10 @@
 
 ## 在线弹幕源
 
-- **默认：B站 + 腾讯视频公开弹幕源**，不需要注册、不需要 AppId / AppSecret、不需要审核。两者在设置页有独立开关，默认都开启；打开视频时会按文件名自动匹配（先 B站，B站没有时自动回退腾讯视频），三击菜单里的「搜索弹幕」也会遵循这两个开关。
+- **默认：B站 + 腾讯视频公开弹幕源**，不需要注册、不需要 AppId / AppSecret、不需要审核。两者在设置页有独立开关，默认都开启；打开视频时会按文件名自动匹配（先 B站，B站没有时自动回退腾讯视频），双指长按菜单里的「搜索弹幕」也会遵循这两个开关。
 - **流畅度**：字号 / 速度 / 显示区域滑块拖动时数字实时跟随（不重排、不回写滑块值），松手后再应用并重排；文字宽度只测量一次、字号变化按比例缩放；渲染层用「下标数组 + IndexSet」替代每帧 NSNumber 装箱与字典查找，暂停/时间不变时跳过整帧计算。
 - **缓存来源标记**：B站 / 腾讯视频 / 弹弹play 缓存旁会写入 `.source` 标记，关闭对应公开源开关后旧缓存不会继续显示。
-- **可选：弹弹play**。弹弹play 开放平台要求每个应用携带 `X-AppId / X-Timestamp / X-Signature`（签名算法：`base64(sha256(AppId + Timestamp + Path + AppSecret))`，已实现）。到 <https://dev.dandanplay.com/> 申请后，在 nPlayer 播放页三击屏幕 →「弹幕设置…」填入 AppId / AppSecret，会优先使用弹弹play；未填写或请求失败时自动回退 B站源。
+- **可选：弹弹play**。弹弹play 开放平台要求每个应用携带 `X-AppId / X-Timestamp / X-Signature`（签名算法：`base64(sha256(AppId + Timestamp + Path + AppSecret))`，已实现）。到 <https://dev.dandanplay.com/> 申请后，在 nPlayer 播放页双指长按屏幕 →「弹幕设置…」填入 AppId / AppSecret，会优先使用弹弹play；未填写或请求失败时自动回退 B站源。
 
 ## 本地弹幕怎么放
 
@@ -49,7 +49,7 @@ nPlayerDanmaku/
 │   ├── NPDanmakuSettings.m    设置读写（NSUserDefaults）
 │   ├── NPDanmakuOverlay.m     弹幕渲染层（轨道分配 + CADisplayLink）
 │   ├── NPDanmakuLoader.m      本地/缓存/B站公开源/弹弹play API + XML/JSON 解析
-│   ├── NPDanmakuUI.m          Toast / 三击菜单 / 设置页 / 搜索页
+│   ├── NPDanmakuUI.m          Toast / 双指长按菜单 / 设置页 / 搜索页
 │   └── NPDanmakuHook.m        Runtime Swizzle 钩子
 ├── NPlayerDanmaku.plist       TrollFools / MobileSubstrate 过滤器
 ├── Makefile / build.sh        编译脚本（Theos）
@@ -76,5 +76,5 @@ THEOS=$HOME/theos ./build.sh /path/to/nPlayer_3.13.0.ipa
 
 - 弹幕只显示在设备本地画面上（AirPlay 投屏 / 画中画不包含弹幕层）。
 - 弹幕层依赖播放器的 `currentPlaybackTime`，拖动进度条后会自动按新时间重算显示。
-- B站 / 腾讯视频公开接口无需登录即可搜索并获取弹幕；少数未收录或受版权限制的剧集可能搜不到，此时可三击屏幕手动搜索，或把同名 XML/JSON 弹幕放进 `Documents/Danmaku/`。
+- B站 / 腾讯视频公开接口无需登录即可搜索并获取弹幕；少数未收录或受版权限制的剧集可能搜不到，此时可双指长按屏幕手动搜索，或把同名 XML/JSON 弹幕放进 `Documents/Danmaku/`。
 - 弹弹play 接口为可选增强，需要自行申请 AppId / AppSecret（官方已关闭无鉴权调用）。

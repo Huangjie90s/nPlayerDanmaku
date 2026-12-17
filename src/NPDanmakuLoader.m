@@ -841,7 +841,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     __weak NPDanmakuOverlayView *weakOverlay = overlay;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (weakOverlay.loadGeneration == gen)
-            NPDanmakuShowToast(@"在线弹幕源已全部关闭（三击屏幕 → 弹幕设置）");
+            NPDanmakuShowToast(@"在线弹幕源已全部关闭（双指长按屏幕 → 弹幕设置）");
     });
 }
 
@@ -853,7 +853,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
     __weak NPDanmakuOverlayView *weakOverlay = overlay;
     dispatch_async(dispatch_get_main_queue(), ^{
         if (weakOverlay.loadGeneration == gen)
-            NPDanmakuShowToast(@"未匹配到弹幕（三击屏幕可手动搜索）");
+            NPDanmakuShowToast(@"未匹配到弹幕（双指长按屏幕可手动搜索）");
     });
 }
 
@@ -997,7 +997,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         NSString *keyword = NPBiliSearchKeyword(name ?: @"", &season, &ep);
         if (!keyword.length) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (strongOverlay.loadGeneration == gen) NPDanmakuShowToast(@"未匹配到弹幕（三击屏幕可手动搜索）");
+                if (strongOverlay.loadGeneration == gen) NPDanmakuShowToast(@"未匹配到弹幕（双指长按屏幕可手动搜索）");
             });
             return;
         }
@@ -1180,7 +1180,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         NSString *keyword = NPBiliSearchKeyword(name ?: @"", &season, &ep);
         if (!keyword.length) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                if (strongOverlay.loadGeneration == gen) NPDanmakuShowToast(@"未匹配到弹幕（三击屏幕可手动搜索）");
+                if (strongOverlay.loadGeneration == gen) NPDanmakuShowToast(@"未匹配到弹幕（双指长按屏幕可手动搜索）");
             });
             return;
         }
@@ -1220,7 +1220,7 @@ static NSString *NPTencentSeasonText(NSInteger season) {
         }
         dispatch_async(dispatch_get_main_queue(), ^{
             if (strongOverlay.loadGeneration == gen)
-                NPDanmakuShowToast([NSString stringWithFormat:@"未匹配到弹幕%@", err.length ? [NSString stringWithFormat:@"（%@）", err] : @"（三击屏幕可手动搜索）"]);
+                NPDanmakuShowToast([NSString stringWithFormat:@"未匹配到弹幕%@", err.length ? [NSString stringWithFormat:@"（%@）", err] : @"（双指长按屏幕可手动搜索）"]);
         });
     });
 }

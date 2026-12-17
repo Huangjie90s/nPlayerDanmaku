@@ -173,19 +173,22 @@ static void NPDanmakuAttachToPlayerView(id pv, id playback) {
 
     if (!objc_getAssociatedObject(pv, kNPDanmakuTapAssoc)) {
         objc_setAssociatedObject(pv, kNPDanmakuTapAssoc, @YES, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
-        UITapGestureRecognizer *tripleTap = [[UITapGestureRecognizer alloc] initWithTarget:overlay
-                                                                                    action:NSSelectorFromString(@"handleTripleTap:")];
-        tripleTap.numberOfTapsRequired = 3;
-        tripleTap.cancelsTouchesInView = NO;
-        tripleTap.delegate = overlay;
-        [(UIView *)pv addGestureRecognizer:tripleTap];
+        UILongPressGestureRecognizer *twoFingerLongPress =
+            [[UILongPressGestureRecognizer alloc] initWithTarget:overlay
+                                                          action:NSSelectorFromString(@"handleTwoFingerLongPress:")];
+        twoFingerLongPress.numberOfTouchesRequired = 2;
+        twoFingerLongPress.minimumPressDuration = 0.5;
+        twoFingerLongPress.allowableMovement = 20.0;
+        twoFingerLongPress.cancelsTouchesInView = NO;
+        twoFingerLongPress.delegate = overlay;
+        [(UIView *)pv addGestureRecognizer:twoFingerLongPress];
     }
 
     static BOOL sHintShown = NO;
     if (!sHintShown) {
         sHintShown = YES;
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
-            NPDanmakuShowToast(@"弹幕插件已加载 · 三击屏幕打开弹幕菜单");
+            NPDanmakuShowToast(@"弹幕插件已加载 · 双指长按屏幕打开弹幕菜单");
         });
     }
 }

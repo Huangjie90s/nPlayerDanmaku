@@ -478,8 +478,8 @@
 
 #pragma mark - 手势
 
-- (void)handleTripleTap:(UITapGestureRecognizer *)recognizer {
-    if (recognizer.state == UIGestureRecognizerStateEnded) {
+- (void)handleTwoFingerLongPress:(UILongPressGestureRecognizer *)recognizer {
+    if (recognizer.state == UIGestureRecognizerStateBegan) {
         [self showMenu];
     }
 }
